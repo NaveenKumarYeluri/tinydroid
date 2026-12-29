@@ -91,3 +91,7 @@ Tinydroid is free for personal and other noncommercial use, under the [PolyForm 
 Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
+
+## Attribution
+
+This is a fork of [Tinydroid](https://github.com/zhinea/tinydroid) by The Tinydroid Authors. Everything that was here at the start is their work, and they deserve the credit for it; the [license](LICENSE) and the [notices](NOTICE) of the original project are kept as they are. This repository continues that work without the built-in statistics, and its changes are told in the commits.
