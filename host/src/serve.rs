@@ -5,6 +5,7 @@ use tinydroid_core::machine::*;
 use tinydroid_core::{lang, tr};
 use std::io::Write;
 use std::net::*;
+use std::time::{Duration, Instant};
 #[cfg(unix)]
 use std::os::fd::*;
 #[cfg(windows)]
@@ -21,93 +22,184 @@ pub unsafe fn back<T: FromRawFd>(s: &str) -> Option<T> { Some(T::from_raw_fd(s.p
 pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_socket(crate::os::sock::adopt(s.parse().ok()?) as _)) }
 
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
+pub struct Serve { l: TcpListener, c: Option<Client>, pending: Vec<(Client, Instant)>, pub data: String, pub open: Option<String> }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
-struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
+struct Gift { f: Option<std::fs::File>, part: String, dir: String, name: String, left: u64, active: bool }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, bad: bool, answered: bool }
+/// Limits for anything that comes from outside this program
+const MAX_HEAD: usize = 16 << 10;
+const MAX_INP: usize = 2 << 20;
+const MAX_OUT: usize = 32 << 20;
+const MAX_FRAME: usize = 1 << 20;
+const MAX_PENDING: usize = 8;
+const PENDING_TIME: Duration = Duration::from_secs(5);
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
+fn port_ok(p: &str) -> bool { !p.is_empty() && p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u32>().map_or(false, |p| p <= 65535) }
+/// Only names that lead to this computer's own loopback address, as a browser sends them for a page of ours.
+fn local_host(h: &str) -> bool {
+    let l = h.to_ascii_lowercase();
+    let name = if let Some(r) = l.strip_prefix('[') {
+        let Some(i) = r.find(']') else { return false };
+        let rest = &r[i + 1..];
+        if !rest.is_empty() && !rest.strip_prefix(':').is_some_and(port_ok) { return false; }
+        &l[..i + 2]
+    } else if let Some((n, p)) = l.rsplit_once(':') {
+        if !port_ok(p) { return false; }
+        n
+    } else {
+        l.as_str()
+    };
+    matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+}
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, bad: false, answered: false } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
+        if self.bad || self.out.len().saturating_add(d.len()).saturating_add(10) > MAX_OUT { self.bad = true; return; }
         self.out.push(if last { 0x80 } else { 0 } | op);
         match d.len() { n if n < 126 => self.out.push(n as u8), n if n < 65536 => { self.out.push(126); self.out.extend((n as u16).to_be_bytes()); } n => { self.out.push(127); self.out.extend((n as u64).to_be_bytes()); } }
         self.out.extend_from_slice(d);
     }
     /// False when the connection is over.
     fn flow(&mut self) -> bool {
+        if self.bad { return false; }
         let mut b = [0u8; 16384];
         // not through `std`: what waits in `out` may be locked by cold.rs, and the system does not open it
         let h = raw(&self.s);
-        loop { match sock::recv(h, &mut b, false) { Ok((0, _)) => return false, Ok((n, _)) => self.inp.extend_from_slice(&b[..n]), Err(11) => break, Err(4) => {} Err(_) => return false } }
+        let mut got = 0usize;
+        loop {
+            match sock::recv(h, &mut b, false) {
+                Ok((0, _)) => return false,
+                Ok((n, _)) => {
+                    if self.inp.len().saturating_add(n) > MAX_INP { self.bad = true; return false; }
+                    self.inp.extend_from_slice(&b[..n]);
+                    got += n;
+                    if got >= 256 << 10 { break; }
+                }
+                Err(11) => break,
+                Err(4) => {}
+                Err(_) => return false,
+            }
+        }
         while !self.out.is_empty() { match sock::send(h, &self.out) { Ok(0) => return false, Ok(n) => { self.out.drain(..n); } Err(11) => break, Err(4) => {} Err(_) => return false } }
-        true
+        !self.bad
     }
     /// Answers plain requests and turns one into a web socket.
     fn hello(&mut self) -> bool {
-        let e = match self.inp.windows(4).position(|w| w == b"\r\n\r\n") { Some(e) => e, None => return self.inp.len() < 16384 };
+        let Some(e) = self.inp.windows(4).position(|w| w == b"\r\n\r\n") else { return self.inp.len() < MAX_HEAD };
+        if e > MAX_HEAD { return false; }
         let q = String::from_utf8_lossy(&self.inp[..e]).into_owned();
         self.inp.drain(..e + 4);
-        let get = |k: &str| q.lines().find_map(|l| { let (n, v) = l.split_once(':')?; if n.eq_ignore_ascii_case(k) { Some(v.trim().to_string()) } else { None } }).unwrap_or_default();
-        let host = get("Host");
+        let mut lines = q.split("\r\n");
+        let first = lines.next().unwrap_or("");
+        let (mut host, mut origin, mut key) = (String::new(), String::new(), String::new());
+        let (mut upgrade, mut connect, mut bad) = (false, false, false);
+        for l in lines {
+            if l.is_empty() { continue; }
+            let Some((n, v)) = l.split_once(':') else { bad = true; continue; };
+            let (n, v) = (n.trim(), v.trim());
+            if n.eq_ignore_ascii_case("Host") { if !host.is_empty() { bad = true; } host = v.to_string(); }
+            else if n.eq_ignore_ascii_case("Origin") { if !origin.is_empty() { bad = true; } origin = v.to_string(); }
+            else if n.eq_ignore_ascii_case("Sec-WebSocket-Key") { key = v.to_string(); }
+            else if n.eq_ignore_ascii_case("Upgrade") { upgrade = v.eq_ignore_ascii_case("websocket"); }
+            else if n.eq_ignore_ascii_case("Connection") { connect = v.split(',').any(|x| x.trim().eq_ignore_ascii_case("upgrade")); }
+        }
         // only pages of this very server may look at the screen
-        let local = matches!(host.rsplit_once(':').map_or(host.as_str(), |x| x.0), "localhost" | "127.0.0.1" | "[::1]");
-        if local && q.starts_with("GET /ws ") && get("Origin") == format!("http://{host}") {
-            let k = b64(&sha1(format!("{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11", get("Sec-WebSocket-Key")).as_bytes()));
+        let local = !bad && local_host(&host);
+        let want = format!("http://{host}");
+        let ws = local && first == "GET /ws HTTP/1.1" && !key.is_empty() && key.len() <= 128 && upgrade && connect && origin.eq_ignore_ascii_case(&want);
+        if ws {
+            let k = b64(&sha1(format!("{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key).as_bytes()));
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
             self.up = true;
         } else {
-            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
-            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{b}", b.len()).bytes());
+            let (st, b) = if local && (first == "GET / HTTP/1.1" || first == "GET / HTTP/1.0") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
+            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{b}", b.len()).bytes());
+            self.answered = true;
         }
         true
     }
     fn next(&mut self) -> Option<(u8, Vec<u8>)> {
-        let b = &self.inp;
-        if b.len() < 6 { return None; }
-        let (n, h) = match b[1] & 127 { 126 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4), 127 => return None, n => (n as usize, 2) };
-        if b[1] & 128 == 0 || b.len() < h + 4 + n { return None; }
-        let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
-        let r = (b[0] & 15, b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
+        if self.bad { return None; }
+        let len = self.inp.len();
+        if len < 2 { return None; }
+        let op = self.inp[0] & 15;
+        let masked = self.inp[1] & 128 != 0;
+        let (n, h) = match self.inp[1] & 127 {
+            126 => { if len < 4 { return None; } (u16::from_be_bytes([self.inp[2], self.inp[3]]) as usize, 4) }
+            127 => {
+                if len < 10 { return None; }
+                let a: [u8; 8] = self.inp[2..10].try_into().unwrap();
+                let n = u64::from_be_bytes(a);
+                if n > MAX_FRAME as u64 { self.bad = true; return None; }
+                (n as usize, 10)
+            }
+            n => (n as usize, 2),
+        };
+        if self.inp[0] & 0x70 != 0 || !masked || n > MAX_FRAME || (op >= 8 && (self.inp[0] & 0x80 == 0 || n > 125)) || !matches!(op, 0 | 1 | 2 | 8 | 9 | 10) {
+            self.bad = true;
+            return None;
+        }
+        if len < h + 4 + n { return None; }
+        let k: [u8; 4] = self.inp[h..h + 4].try_into().unwrap();
+        let r = (op, self.inp[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
         self.inp.drain(..h + 4 + n);
         Some(r)
     }
 }
+/// Names that Windows (or a shared folder on it) does not take as ordinary files.
+fn reserved(n: &str) -> bool {
+    let b = n.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    matches!(b.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+}
+impl Drop for Gift {
+    fn drop(&mut self) { if self.active { let _ = std::fs::remove_file(&self.part); } }
+}
 impl Gift {
     fn new(data: &str, size: u64, name: &str) -> Option<Gift> {
         let n: String = name.chars().map(|c| if c < ' ' || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
-        let n = n.trim().trim_start_matches('.').to_string();
-        if n.is_empty() { return None; }
+        let n = n.trim().trim_end_matches(['.', ' ']).trim_start_matches('.').to_string();
+        if n.is_empty() || n.len() > 200 || reserved(&n) { return None; }
         let dir = format!("{data}/{}", if [".apk", ".xapk", ".apks", ".apkm"].iter().any(|x| n.to_lowercase().ends_with(x)) { "data/app" } else { "storage/emulated/0/Download" });
         let _ = std::fs::create_dir_all(&dir);
-        let part = format!("{dir}/.{n}.part");
-        Some(Gift { f: std::fs::File::create(&part).ok()?, part, dir, name: n, left: size })
+        for k in 0..1000 {
+            let part = if k == 0 { format!("{dir}/.{n}.part") } else { format!("{dir}/.{n}.{k}.part") };
+            if let Ok(f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&part) {
+                return Some(Gift { f: Some(f), part, dir, name: n, left: size, active: true });
+            }
+        }
+        None
     }
     /// All of it is there: give it its name. Returns that, and whether it is an app.
-    fn done(self) -> Option<(String, bool)> {
-        let Gift { f, part, dir, name, left } = self;
-        drop(f);
-        let app = dir.ends_with("/app");
-        if left != 0 { let _ = std::fs::remove_file(part); return None; }
-        let (a, z) = name.rsplit_once('.').map_or((name.clone(), String::new()), |x| (x.0.into(), format!(".{}", x.1)));
-        let (mut n, mut k) = (name.clone(), 1);
-        while !app && std::path::Path::new(&format!("{dir}/{n}")).exists() { n = format!("{a} ({k}){z}"); k += 1; }
-        std::fs::rename(part, format!("{dir}/{n}")).ok()?;
+    fn done(mut self) -> Option<(String, bool)> {
+        self.f = None;
+        if self.left != 0 { return None; }
+        let app = self.dir.ends_with("/app");
+        let (a, z) = self.name.rsplit_once('.').map_or((self.name.clone(), String::new()), |x| (x.0.into(), format!(".{}", x.1)));
+        let (mut n, mut k) = (self.name.clone(), 1);
+        while std::fs::symlink_metadata(format!("{}/{}", self.dir, n)).is_ok() {
+            n = format!("{a} ({k}){z}");
+            k += 1;
+            if k > 1000 { return None; }
+        }
+        std::fs::rename(&self.part, format!("{}/{}", self.dir, n)).ok()?;
+        self.active = false;
         Some((n, app))
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, pending: vec![], data: String::new(), open: None }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { pending: vec![], data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
         l.push((raw(&self.l), false));
+        for (n, _) in &self.pending { l.push((raw(&n.s), !n.out.is_empty())); }
         if let Some(c) = &self.c { l.push((raw(&c.s), !c.out.is_empty())); }
         crate::os::sock::wait(&l, ns);
     }
@@ -122,22 +214,48 @@ impl Serve {
     pub fn pump(&mut self, m: &mut Machine) {
         while crate::os::sock::knock(raw(&self.l)) {
             let s = match self.l.accept() { Ok(x) => x.0, Err(_) => break };
-            // a page load is answered at once and does not take the window away
-            let mut n = Client::new(s, false);
-            for _ in 0..200 { if !n.flow() { break; } if !n.up && !n.hello() { break; } if n.up || n.out.is_empty() && n.inp.is_empty() && { std::thread::sleep(std::time::Duration::from_millis(1)); false } { break; } }
-            if n.up { self.c = Some(n); }
+            if self.pending.len() >= MAX_PENDING { continue; }
+            self.pending.push((Client::new(s, false), Instant::now() + PENDING_TIME));
         }
+        let now = Instant::now();
+        let mut pending = std::mem::take(&mut self.pending);
+        let mut i = 0;
+        while i < pending.len() {
+            let action = {
+                let (n, deadline) = &mut pending[i];
+                let mut ok = n.flow();
+                if ok && !n.up && !n.answered {
+                    if n.inp.windows(4).any(|w| w == b"\r\n\r\n") { ok = n.hello(); }
+                    else if n.inp.len() >= MAX_HEAD { ok = false; }
+                }
+                if !ok || *deadline <= now { 0 } else if n.up { 1 } else if n.answered && n.out.is_empty() { 0 } else { 2 }
+            };
+            match action {
+                0 => { pending.remove(i); }
+                1 => { let (n, _) = pending.remove(i); self.c = Some(n); }
+                _ => { i += 1; }
+            }
+        }
+        self.pending = pending;
         let c = match &mut self.c { Some(c) => c, None => return };
         if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
+            if op == 9 { c.send(10, &d); continue; }
+            if op == 10 { continue; }
             if op == 2 {
                 // a piece of a file; the page sends the next one when this one is written
-                if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
+                let mut bad_gift = false;
+                if let Some(g) = &mut c.gift {
+                    let good = d.len() as u64 <= g.left && g.f.as_mut().is_some_and(|f| f.write_all(&d).is_ok());
+                    if good { g.left -= d.len() as u64; } else { bad_gift = true; }
+                }
+                if bad_gift { c.gift = None; }
                 c.send(1, b"more");
                 continue;
             }
+            if op != 0 && op != 1 { continue; }
             let s = String::from_utf8_lossy(&d).into_owned();
             let w: Vec<&str> = s.splitn(2, ' ').collect();
             let v: Vec<f32> = w.get(1).map_or(vec![], |x| x.split(' ').filter_map(|n| n.parse().ok()).collect());
@@ -146,7 +264,7 @@ impl Serve {
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
-        if !ok { self.c = None; }
+        if !ok || c.bad { self.c = None; }
     }
     /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
     pub fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }

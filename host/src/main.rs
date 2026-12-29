@@ -150,6 +150,8 @@ fn boot(sys: &str, own: &str) -> Result<Vec<(String, &'static [u8])>, String> {
 pub fn folders(data: &str) { let r = format!("{data}/storage/emulated/0"); if !std::path::Path::new(&format!("{r}/Download")).exists() { for d in ["Download", "Pictures", "DCIM", "Movies", "Music", "Documents"] { let _ = std::fs::create_dir_all(format!("{r}/{d}")); } } }
 /// Where a file of the shared storage lies on this computer.
 pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
+    // guest paths use '/' only; a backslash or colon could mean another folder or drive on Windows
+    if guest.len() > 4096 || guest.chars().any(|c| c.is_control() || (cfg!(windows) && (c == '\\' || c == ':'))) { return None; }
     let p = tinydroid_core::vfs::norm(guest);
     let r = p.strip_prefix("/sdcard").or_else(|| p.strip_prefix("/storage/emulated/0"))?;
     if !r.is_empty() && !r.starts_with('/') { return None; }
@@ -215,6 +217,9 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
 struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
+/// A bad option is a message, not a crash.
+fn bad_opt(name: &str, v: &str) -> ! { eprintln!("{name}: invalid value {v:?}\n{FIRST}{HELP}"); std::process::exit(2) }
+fn opt<T: std::str::FromStr>(name: &str, v: &str) -> T { v.parse().unwrap_or_else(|_| bad_opt(name, v)) }
 fn main() {
     // a panic that nobody waits for ends all of it, whichever thread it is in
     let tell = std::panic::take_hook();
@@ -236,7 +241,13 @@ fn main() {
         let v = a.get(i + 1).cloned().unwrap_or_default();
         i += 2;
         match a[i - 2].as_str() {
-            "--size" => { let (w, h) = v.split_once('x').unwrap(); o.cfg.w = w.parse().unwrap(); o.cfg.h = h.parse().unwrap(); }
+            "--size" => {
+                let s = v.split_once('x').and_then(|(w, h)| Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?)));
+                match s {
+                    Some((w, h)) if (1..=16384).contains(&w) && (1..=16384).contains(&h) => { o.cfg.w = w; o.cfg.h = h; }
+                    _ => bad_opt("--size", &v),
+                }
+            }
             "--program" => { o.program = true; i -= 1; }
             "--no-pack" => { o.nopack = true; i -= 1; }
             "--no-jit" => { jit = false; i -= 1; }
@@ -258,7 +269,7 @@ fn main() {
             "--probe" => probe = Some(v),
             #[cfg(windows)]
             "--offline" => { off = true; i -= 1; }
-            "--dpi" => o.cfg.dpi = v.parse().unwrap(),
+            "--dpi" => { let n: i32 = opt("--dpi", &v); if !(1..=2000).contains(&n) { bad_opt("--dpi", &v); } o.cfg.dpi = n; }
             "--fps" => o.cfg.props.push(("tinydroid.fps".into(), v.parse::<u32>().unwrap_or(0).to_string())),
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
@@ -269,19 +280,19 @@ fn main() {
             "--share" => o.share = v,
             // these are for tests, and a package does not know them
             "--dex" if cfg!(feature = "trace") => o.dex = v,
-            "--log" => o.quiet = v.parse().unwrap(),
+            "--log" => { let n: i32 = opt("--log", &v); if !(0..=8).contains(&n) { bad_opt("--log", &v); } o.quiet = n; }
             "--locale" => o.speaks = Some(v),
             "--sim" => o.cfg.sim = if v == "none" { String::new() } else { v.to_lowercase() },
-            "--budget" => o.cfg.budget_mb = v.parse().unwrap(),
+            "--budget" => o.cfg.budget_mb = opt("--budget", &v),
             "--app" => o.apps.push(v),
             "--open" => o.open = Some(v),
             // it comes from outside: whatever stands behind it is a part of it and no option
             "--link" => { o.link = Some(a[i - 1..].join(" ")); break; }
-            "--age" => o.age = v.parse().unwrap(),
+            "--age" => { let n: f64 = opt("--age", &v); if !n.is_finite() || n < 0.0 || n > 1e9 { bad_opt("--age", &v); } o.age = n; }
             "--net" => { o.cfg.net = true; i -= 1; }
             // (what an app under development or a test asks for; what the device says about itself is not to be chosen)
             "--prop" => { let (k, x) = v.split_once('=').unwrap_or((&v, "")); if !k.starts_with("debug.") && !k.starts_with("log.") { eprintln!("--prop sets debug.* and log.*, and nothing else"); std::process::exit(2); } o.cfg.props.push((k.into(), x.into())); }
-            "--serve" => o.serve = Some(v.parse().unwrap()),
+            "--serve" => o.serve = Some(opt::<u16>("--serve", &v)),
             "--fds" => o.fds = Some(v),
             "--proxy" => o.proxy = Some(v),
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
