@@ -29,11 +29,19 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 **Tinydroid must not be used for botting, mass account creation, cheating or any other kind of abuse.** That is why it runs [one device per computer](#one-device-per-computer), and no setting changes that.
 
+## About this fork
+
+This is a noncommercial fork of [Tinydroid](https://github.com/zhinea/tinydroid), the Android compatibility layer by The Tinydroid Authors. It is for personal and other noncommercial use only, and it builds on their work: the original project, its author and its full history are kept here.
+
+- **No statistics and no telemetry.** The consent question, the counters, the daily message and the release key are gone; nothing is sent anywhere.
+- **Hardened local surfaces.** `--serve` and `adb` listen on loopback only. The page server takes connections without blocking, checks Host and Origin, validates frames, limits headers, frames and buffers, answers with the headers of safety, and tames the names of files that are dropped on it. A malformed command-line value is a message instead of a crash, and a path of the guest cannot leave the shared folder by a backslash or a colon on Windows.
+- **The original credit is kept.** See [Attribution](#attribution), [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
 ## Get it
 
-Tinydroid is free for personal use. Business use needs a [paid license](#license).
+Tinydroid is free for personal and other noncommercial use.
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
+**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
 **Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
 
@@ -84,9 +92,7 @@ An app that does not work is the most useful report there is: its name, where to
 
 ## License
 
-Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
-
-**Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
+Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not part of this project.
 
 Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
@@ -94,4 +100,4 @@ Android is a trademark of Google LLC. Tinydroid is an independent project and ha
 
 ## Attribution
 
-This is a fork of [Tinydroid](https://github.com/zhinea/tinydroid) by The Tinydroid Authors. Everything that was here at the start is their work, and they deserve the credit for it; the [license](LICENSE) and the [notices](NOTICE) of the original project are kept as they are. This repository continues that work without the built-in statistics, and its changes are told in the commits.
+Tinydroid was created and is maintained by The Tinydroid Authors at [github.com/zhinea/tinydroid](https://github.com/zhinea/tinydroid). Everything that was here at the start — design, implementation and documentation — is their work, and they deserve the credit for it. The required notices in [LICENSE](LICENSE) and [NOTICE](NOTICE) are kept as they are, the upstream repository is kept as the remote `upstream`, and the original commit history is preserved. This fork only removes the built-in statistics and hardens the local server; its changes are told in the commits.
