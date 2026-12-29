@@ -39,6 +39,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/split.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/link.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
+| `tests/security.py target/quick/tinydroid image` | the page of `--serve` (Host, Origin, frames, dropped files), loopback only, and a malformed command line |
 | `tests/restart.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/kill.sh 5` | what is on the disk after the process was killed |
 | `tests/full.sh`, as root | databases on a disk that is full |

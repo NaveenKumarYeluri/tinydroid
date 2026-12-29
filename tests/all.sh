@@ -21,6 +21,7 @@ want adb && run adb env -u P bash tests/adb.sh $B $SYS
 want split && run split bash tests/split.sh
 want link && run link bash tests/link.sh $B $SYS
 want away && run away bash tests/away.sh $B $SYS
+want security && run security python3 tests/security.py $B $SYS
 want jit && run jit cargo test -j2 --profile $P -p tinydroid-core jit &
 { want fuzz && MAKE=1 bash tests/fuzz.sh $F $N; want gc && MAKE=1 bash tests/fuzz.sh $((F + 100000)) 3; } > $O/programs.log 2>&1 & M=$!
 want suite2 && run suite2 env MS=240000 T=300 TINYDROID_HANDS='4!' TINYDROID_JAVA=16 WEB=0 bash tests/suite.sh
