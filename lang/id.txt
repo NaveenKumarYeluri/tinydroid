@@ -218,21 +218,6 @@ Tampilkan FPS
 How many frames were really shown in the last second.
 Berapa gambar yang benar-benar tampil dalam satu detik terakhir.
 
-Statistics
-Statistik
-
-Send statistics
-Kirim statistik
-
-Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files.
-Sekali sehari: ID acak, versi, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan berapa kali aplikasi berhenti mendadak. Tanpa nama aplikasi, akun, atau berkas.
-
-Tinydroid sends statistics
-Tinydroid mengirim statistik
-
-Once a day Tinydroid sends a few numbers: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can turn this off in Settings, or start Tinydroid with --no-stats.
-Sekali sehari Tinydroid mengirim beberapa angka: ID acak, versinya, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan berapa kali aplikasi berhenti mendadak. Nama aplikasi, akun, dan berkasmu tidak pernah dikirim. Kamu bisa mematikannya di Setelan, atau menjalankan Tinydroid dengan --no-stats.
-
 Cache in RAM
 Cache di RAM
 

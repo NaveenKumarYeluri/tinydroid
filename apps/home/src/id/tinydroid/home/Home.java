@@ -12,7 +12,6 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
-import tinydroid.Stats;
 import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
@@ -77,8 +76,8 @@ public class Home extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.untold() ? 200 : 1500); }
-    @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); h.removeCallbacks(stats); }
+    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); }
+    @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); }
     @Override public void onBackPressed() { }
 
     final Runnable tick = new Runnable() { public void run() {
@@ -96,16 +95,6 @@ public class Home extends Activity {
         if (mb != last) { last = mb; used.setText(mb + " MB"); gauge.set(mb / (float) LIMIT); }
         h.postDelayed(this, 2000);
     } };
-
-    private AlertDialog notice;
-    /** Says once that statistics are sent, what is in them, and how to turn them off. Nothing goes out before somebody has closed it. It comes early, before a finger is on its way to an app. */
-    final Runnable stats = () -> {
-        if (!Stats.untold()) { Stats.send(); return; }
-        if (notice != null && notice.isShowing()) return;
-        notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
-            .setMessage(tr("Once a day Tinydroid sends a few numbers: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can turn this off in Settings, or start Tinydroid with --no-stats."))
-            .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
-    };
 
     /** Show what is known, then look into new files one at a time. */
     void reload() {

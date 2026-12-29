@@ -169,7 +169,7 @@ impl All {
     fn start(&self, args: &[&str], out: &str) -> std::io::Result<Child> { self.start_with(args, out, &[]) }
     fn start_with(&self, args: &[&str], out: &str, env: &[(&str, &str)]) -> std::io::Result<Child> {
         let f = std::fs::File::create(out)?;
-        let c = Command::new(me()).args(args).arg("--no-stats").env_remove("TINYDROID_PID").envs(env.iter().copied()).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f).spawn()?;
+        let c = Command::new(me()).args(args).env_remove("TINYDROID_PID").envs(env.iter().copied()).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f).spawn()?;
         super::one::give(c.as_raw_handle() as H);
         unsafe { AssignProcessToJobObject(self.job, c.as_raw_handle() as H); }
         Ok(c)

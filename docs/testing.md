@@ -38,7 +38,6 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/split.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/link.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
-| `tests/stats.sh target/quick/tinydroid image` | statistics: the home screen says once that they are sent, nothing goes out before that or when they are off, then once a day, and only what [privacy.md](privacy.md) says |
 | `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/restart.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/kill.sh 5` | what is on the disk after the process was killed |

@@ -31,7 +31,7 @@ mod roam;
 mod serve;
 mod web;
 mod card;
-mod vault; mod tally;
+mod vault;
 #[cfg(all(feature = "trace", unix))]
 mod prof;
 #[cfg(all(feature = "trace", unix))]
@@ -181,7 +181,7 @@ const SAY: &str = "TINYDROID_SAY";
 fn leave(m: &mut Machine) {
     // an app that closes at once has often said why: that can be read for as long as it wanted
     if let (Some((t, at)), false, false) = (&m.vm.ext.fw.ui.toast, m.vm.ext.fw.pkg == "id.tinydroid.home", std::env::var_os(SAY).is_some()) { std::env::set_var(SAY, format!("{} {}", at.saturating_sub(m.vm.host.now()) / 1_000_000, t.replace('\0', "").chars().take(500).collect::<String>())); }
-    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep());
+    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); std::env::set_var("TINYDROID_WROTE", disk::keep());
 }
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
@@ -194,7 +194,6 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
                    An archive (.xapk .apks .apkm .zip) is installed for good, a folder with base.apk and its parts is used where it is
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
-  --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
   --adb [PORT]     let adb of this computer connect to port 5555 or another one; --no-adb: do not
@@ -259,7 +258,6 @@ fn main() {
             "--probe" => probe = Some(v),
             #[cfg(windows)]
             "--offline" => { off = true; i -= 1; }
-            "--no-stats" | "--no-telemetry" => { tally::off(); i -= 1; }
             "--dpi" => o.cfg.dpi = v.parse().unwrap(),
             "--fps" => o.cfg.props.push(("tinydroid.fps".into(), v.parse::<u32>().unwrap_or(0).to_string())),
             "--console" => { o.console = true; i -= 1; }
@@ -443,8 +441,6 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     for a in &o.apps { let p = std::path::Path::new(a); let mut n = p.file_stem().map_or("app".into(), |x| x.to_string_lossy().into_owned()); if n == "base" { n = p.parent().and_then(|x| x.file_name()).map_or(n, |x| x.to_string_lossy().into_owned()); } lend(&mut fs, a, &n); }
     if !lent.is_empty() { o.cfg.props.push(("tinydroid.lent".into(), lent.join("/"))); }
     if let Some(g) = &o.open { guest = g.clone(); }
-    // (only the home screen gets to know the key)
-    if let (Some(s), true) = (tally::begin(&o.data), guest.is_empty()) { o.cfg.props.push(("tinydroid.stats".into(), s)); }
     card::of(&o.data, apk(&guest));
     if !raw.is_empty() {
         // plain runtime: --raw LMain; file.dex
@@ -503,7 +499,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 if let Event::Other(s) = &e { if s.starts_with("spots ") { *spots.borrow_mut() = s.clone(); continue; } }
                 println!("{:7.3} {:?}", t0.elapsed().as_secs_f64(), e);
                 if let Event::Drawn(n) = &e { fell(m, None); drawn.borrow_mut().push_str(n); if first.get().1 == 0 { first.set((m.vm.host.now(), os::spent())); } }
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Crash(_) => { tally::crashed(); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Crash(_) => continue, _ => continue };
                 // one app at a time: the next one gets a process without any past
                 let left = end.saturating_sub(m.vm.host.now()) / 1_000_000;
                 let rest = std::iter::once(format!("wait {left}")).chain(cmds[at.get() + 1..].iter().cloned()).collect::<Vec<_>>().join("; ");
@@ -896,7 +892,6 @@ fn details() -> &'static str { tr!("The details are in the storage folder, in th
 /// An app has crashed (which, why; without a reason it did not answer any more and opens again): its process ends in a moment, so the next one, which is the home screen, tells the user.
 fn fell(m: &mut Machine, what: Option<(&str, &str)>) {
     if let Some((app, why)) = what {
-        tally::crashed();
         let at = apk(app);
         // what it is called on the home screen, if that has ever looked into it
         let known = at.get(1..).and_then(|k| m.vm.ext.files.slurp(&format!("/data/system/apps/{}.txt", k.replace('/', "-")))).and_then(|t| String::from_utf8_lossy(&t).lines().nth(2).map(String::from)).filter(|n| !n.is_empty());
@@ -923,7 +918,6 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         (true, true) => tr!("The app got stuck and was opened again."), (true, false) => tr!("The app got stuck."),
         (false, true) => tr!("The app stopped because of an error and was opened again."), (false, false) => tr!("The app stopped because of an error."),
     }.to_string()));
-    if died.is_some() { tally::crashed(); }
     let mut talk = if o.console { console::Talk::new(&mut m, o.from) } else { None };
     // what this process was started with, without what was for it alone
     let same = || { let (mut v, mut a) = (vec![], std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };

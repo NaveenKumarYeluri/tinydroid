@@ -28,9 +28,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/setup.sh -y
-      # the key for the statistics that somebody may agree to (docs/privacy.md); a fork has none, and its packages neither ask nor send
       - run: bash tools/release.sh out
-        env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
       - name: a draft that nobody sees yet
         run: |
           notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > "$notes"; }

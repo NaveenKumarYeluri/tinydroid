@@ -61,14 +61,6 @@ public final class Prefs {
     /** From the host: the other one of on and off */
     static void meter(String s) { meter(!meter()); }
 
-    // ---- statistics (Stats) ----
-    /** "": nobody has answered yet, "0": none, otherwise the random number that this device has there */
-    static String stats() { return get("stats", ""); }
-    static void stats(String v) { put("stats", v); put("stats-sent", null); }
-    /** The day of the last message */
-    static String sent() { return get("stats-sent", ""); }
-    static void sent(String day) { put("stats-sent", day); }
-
     // ---- for each app: how the device is held, whether its window has the whole monitor ----
     private static String own(String k) { return k + "." + Pm.get().app.packageName; }
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
