@@ -100,6 +100,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 |---|---|
 | `--version`, `-V` | print the version, the original authors and the license |
 | `--list-apps` | list the apps known in the data folder: package, name, version |
+| `--privacy-report` | print what is kept locally about apps, network blocking and disk use; nothing is sent |
 | `--screenshot FILE` | without a window: wait for the screen and save it as a PNG (no spaces in the path) |
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
