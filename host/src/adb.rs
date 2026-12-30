@@ -68,10 +68,19 @@ impl Adb {
     pub fn resume(k: &str, m: &mut Machine) -> Option<Adb> {
         let mut v = k.split(',');
         let l: TcpListener = unsafe { back(v.next()?)? };
+        if !l.local_addr().is_ok_and(crate::serve::loopback) { return None; }
         let _ = l.set_nonblocking(true);
         sock::alone(raw(&l));
         on(m);
-        Some(Adb { l, c: v.filter_map(|x| { let (f, s) = x.split_once(':')?; let f = unsafe { back(f)? }; quick(&f); let mut c = Conn::resume(s)?; c.listen(m); Some((f, c)) }).collect(), buf: vec![] })
+        Some(Adb { l, c: v.take(4).filter_map(|x| {
+            let (f, s) = x.split_once(':')?;
+            let f: TcpStream = unsafe { back(f)? };
+            if !f.local_addr().is_ok_and(crate::serve::loopback) || !f.peer_addr().is_ok_and(crate::serve::loopback) { return None; }
+            quick(&f);
+            let mut c = Conn::resume(s)?;
+            c.listen(m);
+            Some((f, c))
+        }).collect(), buf: vec![] })
     }
 }
 /// False if nothing could be sent.

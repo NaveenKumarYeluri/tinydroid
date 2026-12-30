@@ -37,6 +37,8 @@ const PENDING_TIME: Duration = Duration::from_secs(5);
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 fn port_ok(p: &str) -> bool { !p.is_empty() && p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u32>().map_or(false, |p| p <= 65535) }
+/// A socket that comes from an earlier process is ours only if it belongs to loopback.
+pub(crate) fn loopback(a: SocketAddr) -> bool { a.ip().is_loopback() }
 /// Only names that lead to this computer's own loopback address, as a browser sends them for a page of ours.
 fn local_host(h: &str) -> bool {
     let l = h.to_ascii_lowercase();
@@ -194,7 +196,24 @@ impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, pending: vec![], data: String::new(), open: None }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { pending: vec![], data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> {
+        let v: Vec<&str> = s.split(',').collect();
+        if v.is_empty() || v.len() > 3 || v.len() == 2 || v.len() == 3 && !matches!(v[2], "0" | "1") { return None; }
+        unsafe {
+            let l: TcpListener = back(v[0])?;
+            if !l.local_addr().is_ok_and(loopback) { return None; }
+            let _ = l.set_nonblocking(true);
+            crate::os::sock::alone(raw(&l));
+            let c = v.get(1).and_then(|f| back::<TcpStream>(f)).and_then(|f| {
+                if !f.local_addr().is_ok_and(loopback) || !f.peer_addr().is_ok_and(loopback) { return None; }
+                crate::os::sock::alone(raw(&f));
+                let mut c = Client::new(f, true);
+                c.sound = v.get(2) == Some(&"1");
+                Some(c)
+            });
+            Some(Serve { pending: vec![], data: String::new(), open: None, l, c })
+        }
+    }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
