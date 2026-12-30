@@ -176,10 +176,26 @@ fn ours(a: usize, e: usize) -> bool { let t = MAPS.lock().unwrap(); let mut at =
 /// A path in the shared folder of the computer. What leads out of it by a link does not exist.
 fn within(pc: &str, r: &str) -> (String, bool) {
     let p = format!("{pc}{r}");
+    let base = std::path::Path::new(pc);
     let mut q = std::path::Path::new(&p);
-    let real = loop { match std::fs::canonicalize(q) { Ok(x) => break x, Err(_) if std::fs::symlink_metadata(q).map_or(false, |m| m.file_type().is_symlink()) => break "/".into(), Err(_) => match q.parent() { Some(x) => q = x, None => break "/".into() } } };
-    // the folder itself stays where it is, whatever the guest does
-    if real.starts_with(pc) { (p, !r.is_empty()) } else { (format!("{pc}/.outside/."), false) }
+    let mut tail: Vec<&std::ffi::OsStr> = Vec::new();
+    let real = loop {
+        match std::fs::canonicalize(q) {
+            Ok(x) => {
+                // the part that does not exist yet keeps its names, without a link in the part that does
+                let mut x = x;
+                for c in tail.iter().rev() { x.push(c); }
+                break x;
+            }
+            Err(_) if std::fs::symlink_metadata(q).map_or(false, |m| m.file_type().is_symlink()) => break std::path::PathBuf::from("/"),
+            Err(_) => match q.file_name() {
+                Some(n) => { tail.push(n); match q.parent() { Some(x) => q = x, None => break std::path::PathBuf::from("/") } }
+                None => break std::path::PathBuf::from("/"),
+            },
+        }
+    };
+    // the folder itself stays where it is, whatever the guest does; and a sibling with the same beginning is not in it
+    if real.starts_with(base) { (real.to_string_lossy().into_owned(), !r.is_empty()) } else { (format!("{pc}/.outside/."), false) }
 }
 /// Where the guest sees that folder
 const PC: &str = "/storage/emulated/0/Computer";

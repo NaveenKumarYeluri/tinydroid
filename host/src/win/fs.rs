@@ -207,15 +207,31 @@ pub fn map(p: &str) -> Result<&'static [u8], String> {
 
 /// A path in the shared folder of the computer. What leads out of it by a link does not exist.
 fn inside(pc: &[u16], r: &str) -> (Vec<u16>, bool) {
-    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     let path = |v: &[u16]| std::path::PathBuf::from(std::ffi::OsString::from_wide(v));
     let mut o = pc.to_vec();
     for c in r.split('/').filter(|c| !c.is_empty()) { o.push('\\' as u16); tame(c, &mut o); }
     let p = path(&o);
+    let base = path(pc);
     let mut q = p.as_path();
-    let real = loop { match std::fs::canonicalize(q) { Ok(x) => break x, Err(_) if std::fs::symlink_metadata(q).map_or(false, |m| m.file_type().is_symlink()) => break "\\".into(), Err(_) => match q.parent() { Some(x) => q = x, None => break "\\".into() } } };
-    // the folder itself stays where it is, whatever the guest does
-    if real.starts_with(path(pc)) { (o, !r.is_empty()) } else { let mut o = pc.to_vec(); o.extend("\\.outside\\x".encode_utf16()); (o, false) }
+    let mut tail: Vec<&std::ffi::OsStr> = Vec::new();
+    let real = loop {
+        match std::fs::canonicalize(q) {
+            Ok(x) => {
+                // the part that does not exist yet keeps its names, without a link in the part that does
+                let mut x = x;
+                for c in tail.iter().rev() { x.push(c); }
+                break x;
+            }
+            Err(_) if std::fs::symlink_metadata(q).map_or(false, |m| m.file_type().is_symlink()) => break std::path::PathBuf::from("\\"),
+            Err(_) => match q.file_name() {
+                Some(n) => { tail.push(n); match q.parent() { Some(x) => q = x, None => break std::path::PathBuf::from("\\") } }
+                None => break std::path::PathBuf::from("\\"),
+            },
+        }
+    };
+    // the folder itself stays where it is, whatever the guest does; and a sibling with the same beginning is not in it
+    if real.starts_with(&base) { (real.as_os_str().encode_wide().collect(), !r.is_empty()) } else { let mut o = pc.to_vec(); o.extend("\\.outside\\x".encode_utf16()); (o, false) }
 }
 /// Where the guest sees that folder
 const PC: &str = "/storage/emulated/0/Computer";
