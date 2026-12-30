@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 /// `n`: numbers in one, each `bytes` long, `float`: what kind; three take the room of four
 struct Elem { bytes: usize, n: usize, float: bool }
-impl Elem { fn size(&self) -> usize { self.bytes * if self.n == 3 { 4 } else { self.n } } }
+impl Elem { fn size(&self) -> usize { self.bytes.saturating_mul(if self.n == 3 { 4 } else { self.n }) } }
 struct Kind { e: Rc<Obj>, x: usize, y: usize, z: usize, yuv: u32 }
 /// Its own memory, or that of a bitmap
 enum Data { Own(RefCell<Vec<u8>>), Of(Rc<Bmp>) }
@@ -211,7 +211,7 @@ pub fn register(n: &mut Nats) {
     n.n("rsnElementCreate2", |vm, a| {
         let l = |r: Ref, k: usize| -> i64 { i64::from_le_bytes(vm.heap.bytes(r)[k * 8..k * 8 + 8].try_into().unwrap()) };
         let many = vm.heap.len(a.r(3)) as usize;
-        let size = (0..many).map(|k| obj(l(a.r(3), k)).map_or(0, |o| o.elem().size()) * vm.heap.bytes(a.r(5))[k * 4].max(1) as usize).sum::<usize>();
+        let size = (0..many).fold(0usize, |sum, k| sum.saturating_add(obj(l(a.r(3), k)).map_or(0, |o| o.elem().size()).saturating_mul(vm.heap.bytes(a.r(5))[k * 4].max(1) as usize)));
         new(Obj::Elem(Elem { bytes: size.max(1), n: 1, float: false }))
     });
     n.n("rsnTypeCreate", |_, a| { let Some(e) = obj(a.j(3)) else { return Ok(0) }; new(Obj::Kind(Kind { e: e.clone(), x: a.u(5) as usize, y: a.u(6) as usize, z: a.u(7) as usize, yuv: a.u(10) })) });
@@ -220,14 +220,23 @@ pub fn register(n: &mut Nats) {
     n.n("rsnScriptFieldIDCreate", |_, _| new(Obj::Other));
     n.n("rsnScriptInvokeIDCreate", |_, _| new(Obj::Other));
 
-    fn made(t: &Rc<Obj>) -> Alloc { let (x, y, z) = t.dims(); let n = x * y * z * t.elem().size(); Alloc { t: t.clone(), d: Data::Own(RefCell::new(vec![0; if t.yuv() != 0 { n * 3 / 2 + 64 * y } else { n }])) } }
-    n.n("rsnAllocationCreateTyped", |_, a| { let Some(t) = obj(a.j(3)) else { return Ok(0) }; new(Obj::Alloc(made(t))) });
+    // An allocation is at most this large; a few numbers from an app must not become gigabytes.
+    const MOST: usize = 256 << 20;
+    fn made(t: &Rc<Obj>) -> Option<Alloc> {
+        let (x, y, z) = t.dims();
+        let n = x.checked_mul(y)?.checked_mul(z)?.checked_mul(t.elem().size().max(1))?;
+        let len = if t.yuv() != 0 { n.checked_mul(3)?.checked_div(2)?.checked_add(y.checked_mul(64)?)? } else { n };
+        if len > MOST { return None; }
+        Some(Alloc { t: t.clone(), d: Data::Own(RefCell::new(vec![0; len])) })
+    }
+    n.n("rsnAllocationCreateTyped", |_, a| { let Some(t) = obj(a.j(3)) else { return Ok(0) }; let Some(o) = made(t) else { return Ok(0) }; new(Obj::Alloc(o)) });
     for s in ["rsnAllocationCreateFromBitmap", "rsnAllocationCreateBitmapBackedAllocation"] {
         n.n(s, |vm, a| {
             let (Some(t), Some(b)) = (obj(a.j(3)), bitmap(vm, a.r(6))) else { return Ok(0) };
             // the bitmap itself, if somebody wants it shared (USAGE_SHARED)
             if a.u(7) & 0x80 != 0 && b.yuv.is_none() && b.gl.is_none() { return new(Obj::Alloc(Alloc { t: t.clone(), d: Data::Of(b) })); }
-            let o = Obj::Alloc(made(t));
+            let Some(o) = made(t) else { return Ok(0) };
+            let o = Obj::Alloc(o);
             take(&b, &o);
             new(o)
         });
