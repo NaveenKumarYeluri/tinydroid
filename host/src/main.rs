@@ -13,6 +13,7 @@ mod ahead;
 mod parts;
 mod prog;
 mod report;
+mod backup;
 mod adb;
 mod big;
 mod cold;
@@ -228,6 +229,8 @@ const FIRST: &str = "";
 const HELP: &str = "  --version, -V    print version and the original authors
   --list-apps      list the apps known in the data folder, as package<TAB>name<TAB>version
   --privacy-report print what is kept locally about apps, network and disk (nothing is sent)
+  --backup FILE    save the data folder to a zip file (stored, uncompressed); --export is the same
+  --restore FILE   unpack a backup that --backup made into the data folder; --import is the same
   --screenshot FILE  without a window: wait for the screen and save it there as PNG (no spaces in the path)
   --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
@@ -252,7 +255,7 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, backup: Option<String>, restore: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 /// A bad option is a message, not a crash.
@@ -267,7 +270,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, backup: None, restore: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -341,6 +344,8 @@ fn main() {
             "--version" | "-V" => { println!("tinydroid {}\nOriginal Tinydroid by The Tinydroid Authors (https://github.com/zhinea/tinydroid)\nNoncommercial fork: https://github.com/NaveenKumarYeluri/tinydroid\nPolyForm Noncommercial License 1.0.0", env!("CARGO_PKG_VERSION")); return; }
             "--list-apps" => { o.list = true; i -= 1; }
             "--privacy-report" => { o.report = true; i -= 1; }
+            "--backup" | "--export" => { if v.is_empty() { bad_opt("--backup", &v); } o.backup = Some(v); }
+            "--restore" | "--import" => { if v.is_empty() { bad_opt("--restore", &v); } o.restore = Some(v); }
             "--screenshot" => { if v.is_empty() || v.chars().any(|c| c.is_whitespace() || c == ';') { eprintln!("--screenshot: FILE must be a path without spaces or semicolons"); std::process::exit(2); } o.shot = Some(v); }
             "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{FIRST}{HELP}"); return; }
             s if s.starts_with("--") => { eprintln!("unknown option {s}\n{FIRST}{HELP}"); std::process::exit(2); }
@@ -354,6 +359,8 @@ fn main() {
     if o.data.is_empty() { o.data = at("storage"); }
     if o.list { if o.sys.is_empty() { o.sys = at("image"); } list_apps(&o.data, &o.sys); return; }
     if o.report { report::privacy(&o.data); return; }
+    if let Some(f) = &o.backup { if let Err(e) = backup::save(&o.data, f) { eprintln!("--backup: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.restore { if let Err(e) = backup::restore(&o.data, f) { eprintln!("--restore: {e}"); std::process::exit(1); } return; }
     if let Some(f) = &o.shot { o.script = format!("wait 3000; shot {f}"); }
     let headless = a.iter().any(|x| x == "--script" || x == "--screenshot");
     #[cfg(windows)]

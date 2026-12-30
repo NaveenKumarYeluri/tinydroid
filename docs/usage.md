@@ -101,6 +101,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--version`, `-V` | print the version, the original authors and the license |
 | `--list-apps` | list the apps known in the data folder: package, name, version |
 | `--privacy-report` | print what is kept locally about apps, network blocking and disk use; nothing is sent |
+| `--backup FILE`, `--restore FILE` | save the data folder to a zip (also `--export`), or unpack such a backup into it (also `--import`); close Tinydroid first |
 | `--screenshot FILE` | without a window: wait for the screen and save it as a PNG (no spaces in the path) |
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
@@ -211,6 +212,8 @@ These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUT
 ## When something goes wrong
 
 The log is `storage\tinydroid.log` on Windows; on Linux it is printed. It can contain names of apps and addresses of web pages, so read it before you pass it on.
+
+To keep or move apps and their data, close Tinydroid and run `tinydroid --backup backup.zip` (or `--data FOLDER --backup backup.zip`). `tinydroid --restore backup.zip` unpacks it into the data folder again. Backups are ordinary zip files with stored entries; they contain the same files as the data folder, so keep them private.
 
 On Windows, `Check.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. It needs `tinydroid-v<version>-check.zip` from [Releases](https://github.com/zhinea/tinydroid/releases), unpacked into the folder of the program. The result is in `storage\check.txt` and contains no personal data.
 

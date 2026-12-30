@@ -4,7 +4,7 @@
 The page of --serve answers only to loopback names, refuses malformed requests and frames, and does not
 let a dropped file leave the folders it belongs in. A malformed command line is a message, not a crash.
 """
-import base64, hashlib, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time
+import base64, hashlib, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, zipfile
 
 BIN, SYS = (os.path.abspath(x) for x in sys.argv[1:3])
 ok = failed = 0
@@ -467,6 +467,34 @@ def main():
         check('--privacy-report mentions apps, blocking and local data',
               r.returncode == 0 and 'com.example.demo' in r.stdout and '[network blocked]' in r.stdout
               and '1.0 KB' in r.stdout and 'sends no telemetry' in r.stdout, f'{r.returncode} {r.stdout[:240]!r}')
+        # backup and restore
+        src = os.path.join(mini, 'data')
+        arc = os.path.join(mini, 'backup.zip')
+        r = subprocess.run([BIN, '--backup', arc, '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--backup writes a zip file', r.returncode == 0 and os.path.isfile(arc), f'{r.returncode} {r.stderr[:160]!r}')
+        if os.path.isfile(arc):
+            with zipfile.ZipFile(arc) as z:
+                names = z.namelist()
+                good = ('data/user/0/com.example.demo/save.bin' in names and 'data/system/prefs' in names
+                        and z.read('data/user/0/com.example.demo/save.bin') == b'x' * 1024
+                        and z.testzip() is None)
+            check('the backup is a readable zip with the data in it', good, str(names))
+            dst = os.path.join(mini, 'restored')
+            r = subprocess.run([BIN, '--restore', arc, '--data', dst, '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            restored = os.path.join(dst, 'data', 'user', '0', 'com.example.demo', 'save.bin')
+            check('--restore puts the files back', r.returncode == 0 and os.path.isfile(restored)
+                  and open(restored, 'rb').read() == b'x' * 1024, f'{r.returncode} {r.stderr[:160]!r}')
+            evil = os.path.join(mini, 'evil.zip')
+            with zipfile.ZipFile(evil, 'w') as z:
+                z.writestr('../escaped.txt', b'bad')
+            safe = os.path.join(mini, 'safe')
+            r = subprocess.run([BIN, '--restore', evil, '--data', safe, '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            check('--restore refuses a path that would leave the data folder',
+                  r.returncode != 0 and not os.path.exists(os.path.join(mini, 'escaped.txt')),
+                  f'{r.returncode} {r.stderr[:160]!r}')
     finally:
         shutil.rmtree(mini, ignore_errors=True)
 
