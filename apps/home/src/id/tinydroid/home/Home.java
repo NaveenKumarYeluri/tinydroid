@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
+import tinydroid.Prefs;
 import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
@@ -130,9 +131,15 @@ public class Home extends Activity {
         final List<String> l = new ArrayList<>();
         l.add(tr("Open"));
         l.add(tr("Clear data"));
+        boolean blocked = Prefs.netBlocked(a.pkg);
+        l.add(blocked ? tr("Allow network") : tr("Block network"));
         if (!a.system) l.add(tr("Uninstall"));
         new AlertDialog.Builder(this).setTitle(a.label + " " + a.version).setItems(l.toArray(new String[0]), (d, i) -> {
-            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else { Apps.remove(a); reload(); }
+            int k = 0;
+            if (i == k++) open(a);
+            else if (i == k++) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); }
+            else if (i == k++) { Prefs.netBlocked(a.pkg, !blocked); Toast.makeText(this, blocked ? tr("The network is allowed for {0} again", a.label) : tr("The network is blocked for {0}", a.label), 0).show(); }
+            else { Apps.remove(a); reload(); }
         }).show();
     }
 

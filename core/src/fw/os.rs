@@ -305,6 +305,10 @@ pub fn game(vm: &mut Vm, on: bool) {
 pub fn cores(vm: &Vm) -> u32 { if vm.ext.fw.game { 4 } else { prop(vm, "tinydroid.cores").and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, 7) } }
 fn prop(vm: &Vm, k: &str) -> Option<String> { vm.props.iter().find(|p| p.0 == k).map(|p| p.1.clone()) }
 pub fn set_prop(vm: &mut Vm, k: &str, v: &str) { match vm.props.iter_mut().find(|p| p.0 == k) { Some(p) => p.1 = v.into(), None => vm.props.push((k.into(), v.into())) } }
+/// Is the app in front blocked from using the network by its own setting?
+pub fn net_blocked(vm: &Vm) -> bool { vm.props.iter().any(|p| p.0 == "tinydroid.netblocked" && p.1 == "true") }
+/// Does the app in front have a network at all?
+pub fn online(vm: &Vm) -> bool { !net_blocked(vm) && vm.props.iter().any(|p| p.0 == "tinydroid.net" && p.1 == "true") }
 /// What somebody has set himself, for the processes that follow: "name=value", each with a zero after it.
 pub const KEPT: &str = "/data/property/set";
 pub fn keep_prop(vm: &mut Vm, k: &str, v: &str) {
@@ -467,7 +471,18 @@ pub fn register(n: &mut Nats) {
         Ok(vm.arr_refs(c, &[n, v]) as u64)
     });
     n.n("named", |vm, a| { let (n, at) = (vm.str_get(a.r(0)), vm.str_get(a.r(1))); vm.ext.files.fs.name(&n, &at); Ok(0) });
-    n.n("setPackage", |vm, a| { vm.ext.fw.pkg = vm.str_get(a.r(0)); *vm.ext.files.watch.who.borrow_mut() = vm.ext.fw.pkg.clone(); let (p, f) = (vm.ext.fw.pkg.clone(), vm.str_get(a.r(1))); crate::robot::begin(vm, &p, &f); Ok(0) });
+    n.n("setPackage", |vm, a| {
+        let pkg = vm.str_get(a.r(0));
+        let key = format!("netblock.{pkg}=1");
+        let blocked = vm.ext.files.slurp("/data/system/prefs").is_some_and(|b| String::from_utf8_lossy(&b).lines().any(|l| l == key));
+        vm.ext.fw.pkg = pkg.clone();
+        *vm.ext.files.watch.who.borrow_mut() = pkg.clone();
+        set_prop(vm, "tinydroid.netblocked", if blocked { "true" } else { "false" });
+        vm.host.net_app(&pkg, blocked);
+        let (p, f) = (pkg, vm.str_get(a.r(1)));
+        crate::robot::begin(vm, &p, &f);
+        Ok(0)
+    });
     n.n("robot", |vm, _| Ok(crate::robot::refused(vm).map_or(0, |s| vm.str_new(&s)) as u64));
     n.n("eager", |vm, a| { vm.ext.files.watch.eager.set(a.i(0) != 0); Ok(0) });
     n.n("trim", |vm, _| { vm.ext.fw.trim = true; vm.heap.gc_request = true; Ok(0) });

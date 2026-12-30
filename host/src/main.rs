@@ -117,6 +117,7 @@ impl Host for H {
     fn net_close(&mut self, h: i32) { self.net.close(h) }
     fn net_quiet(&mut self) -> u64 { self.net.quiet() }
     fn net_count(&mut self) -> [u64; 4] { self.net.count }
+    fn net_app(&mut self, _pkg: &str, blocked: bool) { self.net.set_blocked(blocked); }
     fn vault(&mut self, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> { vault::keep(&self.data, name, put) }
     fn build(&self) -> Option<u64> { vault::program() }
     #[cfg(target_arch = "x86_64")]

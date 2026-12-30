@@ -32,7 +32,7 @@ Windows Defender, and sometimes other scanners, may report the ZIP as `Trojan:Sc
 
 A heuristic like this can be wrong, so it is worth checking rather than trusting either way. The source is public: you can read it, or [build the program yourself](building.md) from sources you control. You can also upload the download to a service such as [VirusTotal](https://www.virustotal.com) and see what the range of engines reports. Up to 0.11.1 the ZIP also had our own test app in it, which asks for nearly every permission; some scanners took it for malware. It is a download of its own now, for the self-check. Code-signing the Windows build would stop this, but it costs money and is not planned for now.
 
-Drag an `.apk`, `.xapk`, `.apks`, `.apkm` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
+Drag an `.apk`, `.xapk`, `.apks`, `.apkm` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps. To deny the network to one app alone, long-press it on the home screen and choose "Block network".
 
 Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, put the new program into the old folder and start it. To uninstall, delete the folder.
 
@@ -50,7 +50,7 @@ There is no window on Linux. The screen is a page that only this computer can op
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
-Apps have no network unless you say `--net`.
+Apps have no network unless you say `--net`. One app can also be blocked on its own: long-press it on the home screen and choose "Block network". A blocked app sees a phone without a network, and the computer refuses its connections and name lookups.
 
 ## Browser
 

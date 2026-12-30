@@ -251,7 +251,7 @@ pub fn inet_bytes(vm: &Vm, o: Ref) -> Vec<u8> {
 pub fn resolve(vm: &mut Vm, h: &str) -> Result<Vec<Vec<u8>>, i32> {
     let r = vm.host.resolve(h);
     if r != Err(EAGAIN) { vm.ext.files.trail.add(format!("name {h}: {}", match &r { Ok(l) => format!("{} addresses", l.len()), Err(e) => format!("error {e}") })); }
-    if r != Err(2) || vm.t().id == vm.main_tid || !vm.props.iter().any(|p| p.0 == "tinydroid.net" && p.1 == "false") { return r; }
+    if r != Err(2) || vm.t().id == vm.main_tid || crate::fw::os::online(vm) { return r; }
     let now = vm.host.now();
     let most = 25_000_000 + match vm.threads[vm.main_tid as usize].as_ref().map_or(Wait::Never, |t| t.wait) { Wait::None => 10, Wait::Poll(_) | Wait::Never => 0, _ => 1 } * 1_000_000_000;
     let l = &mut vm.ext.fw.asked;

@@ -9,7 +9,7 @@ type Net = (&'static str, u32, u32, [u8; 4], u32, u32);
 fn nets(vm: &Vm) -> Vec<Net> {
     // up, running and either the loopback or something that can broadcast
     let mut v = vec![("lo", 1, 0x49, [127, 0, 0, 1], 8, 65536)];
-    if vm.props.iter().any(|p| p.0 == "tinydroid.net" && p.1 == "true") { v.push(("wlan0", 2, 0x1043, WLAN, 24, 1500)); }
+    if crate::fw::os::online(vm) { v.push(("wlan0", 2, 0x1043, WLAN, 24, 1500)); }
     v
 }
 /// Move bytes from one descriptor to another without Java seeing them.

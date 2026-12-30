@@ -44,6 +44,9 @@ public final class Prefs {
     /** Does everything go to the disk at once, as on a phone? If not, caches stay in memory. The host reads it when the next app starts. */
     public static boolean safe() { return get("safe", "0").equals("1"); }
     public static void safe(boolean on) { put("safe", on ? "1" : "0"); }
+    /** Is this app blocked from the network? Kept in the prefs file, read when the app starts. */
+    public static boolean netBlocked(String pkg) { return get("netblock." + pkg, "0").equals("1"); }
+    public static void netBlocked(String pkg, boolean on) { put("netblock." + pkg, on ? "1" : null); }
     /** May native code that computes use several processors at the same time? The host reads it when the next app starts. */
     public static boolean many() { return !get("cores", "").equals("1"); }
     public static void many(boolean on) { put("cores", on ? null : "1"); }

@@ -25,15 +25,16 @@ type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, /* blocked for the app in front, by its own setting */ pub blocked: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
         let proxy = proxy.and_then(|p| { let p = p.trim_start_matches("http://").trim_end_matches('/'); let (h, n) = p.rsplit_once(':')?; Some((h.rsplit('@').next()?.to_string(), n.parse().ok()?)) });
         Net { on, proxy, ..Default::default() }
     }
+    pub fn set_blocked(&mut self, on: bool) { self.blocked = on; }
     pub fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         if h == "localhost" { return Ok(vec![SELF.into()]); }
-        if !self.on { return Err(2); }
+        if !self.on || self.blocked { return Err(2); }
         if let Some([a, b, c, d]) = back(h) {
             if self.proxy.is_some() { return self.names.get(((c as usize) << 8 | d as usize).wrapping_sub(1)).filter(|_| (a, b) == (198, 18)).map(|n| vec![n.clone().into_bytes()]).ok_or(2); }
             // (nobody outside knows this network)
@@ -52,7 +53,7 @@ impl Net {
     }
     /// Whom the computer asks for names. (With a proxy nobody here asks for any.)
     pub fn servers(&mut self) -> String {
-        if !self.on || self.proxy.is_some() { return String::new(); }
+        if !self.on || self.blocked || self.proxy.is_some() { return String::new(); }
         let mut l = sock::resolvers();
         self.asks = l.iter().copied().find(|a| a[0] == 127);
         for a in &mut l { if a[0] == 127 { *a = NAMES; } }
@@ -81,7 +82,7 @@ impl Net {
         // nobody in the device: a datagram goes nowhere, and a connection is refused. (The socket has an address from then on)
         if here(ip) { if !self.s(h)?.udp { return Err(111); } self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = ((ip, port), St::Open); return Ok(()); }
         // without the internet it is as on a phone in the airplane: there are sockets, and nothing can be reached
-        if !self.on { return Err(101); }
+        if !self.on || self.blocked { return Err(101); }
         let name = if ip[..2] == [198, 18] { self.names.get(((ip[2] as usize) << 8 | ip[3] as usize).wrapping_sub(1)).cloned() } else { None };
         let proxy = self.proxy.clone();
         self.busy();
@@ -111,7 +112,7 @@ impl Net {
     }
     fn put(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> {
         if let Some(to) = self.near(h, to) { return self.post(h, b, to); }
-        let on = self.on;
+        let on = self.on && !self.blocked;
         let s = self.s(h)?;
         let udp = s.udp;
         let at = match to { Some((ip, p)) if s.udp => Some((v4(ip).ok_or(101)?, p)), None if s.udp && s.st == St::Open => Some(s.to), _ => None };
@@ -232,8 +233,10 @@ mod tests {
         let ip = n.resolve("example.org").unwrap()[0].clone();
         assert_eq!(n.resolve(&format!("{}.{}.{}.{}.in-addr.arpa", ip[3], ip[2], ip[1], ip[0])), Ok(vec![b"example.org".to_vec()]));
         for n in sock::resolve("1.0.0.127.in-addr.arpa") { assert!(!n.is_empty() && !n.contains(&0)); }
-        // offline there is none
+        // offline there is none, and an app that is blocked is offline only for itself
         assert_eq!(Net::new(false, None).servers(), "");
+        let mut b = Net::new(true, None); b.set_blocked(true);
+        assert_eq!((b.resolve("example.org"), b.servers(), b.connect(0, &[1, 1, 1, 1], 80)), (Err(2), String::new(), Err(101)));
         for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
     }
 }

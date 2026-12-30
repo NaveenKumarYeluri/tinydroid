@@ -83,7 +83,7 @@ pub fn draw(vm: &mut Vm, r: &mut Ren, dmg: &IRect) {
         f.arc(&Rect::new(cx - 11.5 * d, cy - 11.5 * d, cx + 11.5 * d, cy + 11.5 * d), 225., 90., false);
         f.close();
         // pale when apps have no network
-        let on = vm.props.iter().any(|p| p.0 == "tinydroid.net" && p.1 == "true");
+        let on = crate::fw::os::online(vm);
         r.path(&f, &Paint { color: if on { c } else { c & 0xff_ffff | (c >> 24) * 3 / 10 << 24 }, ..p.clone() });
         if !b.is_empty() {
             let p2 = Paint { size: 11.5 * d, ..p.clone() };

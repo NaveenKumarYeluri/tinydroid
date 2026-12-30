@@ -382,6 +382,8 @@ pub trait Host {
     fn net_quiet(&mut self) -> u64 { 1_000_000_000 }
     /// Bytes and packets that came, bytes and packets that went, since the start
     fn net_count(&mut self) -> [u64; 4] { [0; 4] }
+    /// The app in front has changed: its own network setting applies from now on.
+    fn net_app(&mut self, _pkg: &str, _blocked: bool) {}
     /// What is kept about accounts, where no app gets to: `put` is written, without it what is there comes back. None: nothing, or no place for it
     fn vault(&mut self, _name: &str, _put: Option<&[u8]>) -> Option<Vec<u8>> { None }
     /// Another number for each program: what one has translated is nothing for the other. None: nothing is kept

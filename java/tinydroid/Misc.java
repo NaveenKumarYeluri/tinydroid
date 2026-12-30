@@ -24,7 +24,7 @@ import static tinydroid.Sys.tr;
 
 /** Small services; everything not written here answers with a default. */
 public final class Misc {
-    static boolean online() { return SystemProperties.getBoolean("tinydroid.net", true); }
+    static boolean online() { return SystemProperties.getBoolean("tinydroid.net", true) && !SystemProperties.getBoolean("tinydroid.netblocked", false); }
 
     public abstract static class Display extends IDisplayManager.Stub {
         private static final List<IDisplayManagerCallback> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
