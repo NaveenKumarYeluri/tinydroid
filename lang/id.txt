@@ -95,6 +95,24 @@ Hapus data
 Cleared the data of {0}
 Data {0} dihapus
 
+Rename app
+Ganti nama aplikasi
+
+Block network
+Blokir jaringan
+
+Allow network
+Izinkan jaringan
+
+Blocked
+Diblokir
+
+The network is blocked for {0}
+Jaringan diblokir untuk {0}
+
+The network is allowed for {0} again
+Jaringan diizinkan kembali untuk {0}
+
 This APK can't be read
 APK ini tidak bisa dibaca
 
