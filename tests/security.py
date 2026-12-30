@@ -426,7 +426,7 @@ def main():
             (['--gl', 'nonsense'], '--gl'),
             (['--prop', 'x=y'], '--prop'),
             (['--not-an-option'], '--not-an-option'),
-            (['--screenshot', 'a b.png'], '--screenshot'),
+            (['--screenshot'], '--screenshot'),
             ([os.path.join(cli, 'missing.apk')], 'There is no file'),
         ]
         for args, word in bad:
@@ -460,8 +460,9 @@ def main():
         with open(os.path.join(mini, 'data', 'data', 'system', 'prefs'), 'w', encoding='utf-8') as f:
             f.write('netblock.com.example.demo=1\n')
         os.makedirs(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo'))
+        payload = b'RESTORE-CONTENT-' * 64
         with open(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo', 'save.bin'), 'wb') as f:
-            f.write(b'x' * 1024)
+            f.write(payload)
         r = subprocess.run([BIN, '--privacy-report', '--data', os.path.join(mini, 'data'), '--sys', os.path.join(mini, 'nosys')],
                            capture_output=True, text=True, timeout=15)
         check('--privacy-report mentions apps, blocking and local data',
@@ -477,7 +478,7 @@ def main():
             with zipfile.ZipFile(arc) as z:
                 names = z.namelist()
                 good = ('data/user/0/com.example.demo/save.bin' in names and 'data/system/prefs' in names
-                        and z.read('data/user/0/com.example.demo/save.bin') == b'x' * 1024
+                        and z.read('data/user/0/com.example.demo/save.bin') == payload
                         and z.testzip() is None)
             check('the backup is a readable zip with the data in it', good, str(names))
             dst = os.path.join(mini, 'restored')
@@ -485,7 +486,7 @@ def main():
                                capture_output=True, text=True, timeout=30)
             restored = os.path.join(dst, 'data', 'user', '0', 'com.example.demo', 'save.bin')
             check('--restore puts the files back', r.returncode == 0 and os.path.isfile(restored)
-                  and open(restored, 'rb').read() == b'x' * 1024, f'{r.returncode} {r.stderr[:160]!r}')
+                  and open(restored, 'rb').read() == payload, f'{r.returncode} {r.stderr[:160]!r}')
             evil = os.path.join(mini, 'evil.zip')
             with zipfile.ZipFile(evil, 'w') as z:
                 z.writestr('../escaped.txt', b'bad')
@@ -495,6 +496,48 @@ def main():
             check('--restore refuses a path that would leave the data folder',
                   r.returncode != 0 and not os.path.exists(os.path.join(mini, 'escaped.txt')),
                   f'{r.returncode} {r.stderr[:160]!r}')
+            # a damaged entry leaves no half-written file behind
+            raw = bytearray(open(arc, 'rb').read())
+            at = raw.find(payload)
+            bad = os.path.join(mini, 'badcrc.zip')
+            if at >= 0:
+                raw[at] ^= 1
+            open(bad, 'wb').write(raw)
+            broken = os.path.join(mini, 'broken')
+            r = subprocess.run([BIN, '--restore', bad, '--data', broken, '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            check('--restore rejects a checksum mismatch and keeps no partial file',
+                  r.returncode != 0 and not os.path.exists(os.path.join(broken, 'data', 'user', '0', 'com.example.demo', 'save.bin')),
+                  f'{r.returncode} {r.stderr[:160]!r}')
+            short = os.path.join(mini, 'short.zip')
+            open(short, 'wb').write(open(arc, 'rb').read()[:-10])
+            r = subprocess.run([BIN, '--restore', short, '--data', os.path.join(mini, 'short'), '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            check('--restore rejects a truncated archive', r.returncode != 0, f'{r.returncode} {r.stderr[:160]!r}')
+            deflated = os.path.join(mini, 'deflated.zip')
+            with zipfile.ZipFile(deflated, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+                z.writestr('a.txt', b'hello')
+            r = subprocess.run([BIN, '--restore', deflated, '--data', os.path.join(mini, 'deflated'), '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            check('--restore rejects an entry that is not stored', r.returncode != 0, f'{r.returncode} {r.stderr[:160]!r}')
+            # a link inside the way of a restored file is not followed
+            links = os.path.join(mini, 'links')
+            outside = os.path.join(mini, 'outside')
+            os.makedirs(links); os.makedirs(outside)
+            target_link = os.path.join(links, 'link')
+            try:
+                os.symlink(outside, target_link)
+            except (OSError, NotImplementedError):
+                target_link = ''
+            if target_link:
+                through = os.path.join(mini, 'through.zip')
+                with zipfile.ZipFile(through, 'w') as z:
+                    z.writestr('link/escaped.txt', b'bad')
+                r = subprocess.run([BIN, '--restore', through, '--data', links, '--sys', os.path.join(mini, 'nosys')],
+                                   capture_output=True, text=True, timeout=30)
+                check('--restore refuses to write through a symlink',
+                      r.returncode != 0 and not os.path.exists(os.path.join(outside, 'escaped.txt')),
+                      f'{r.returncode} {r.stderr[:160]!r}')
     finally:
         shutil.rmtree(mini, ignore_errors=True)
 
