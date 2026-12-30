@@ -426,6 +426,7 @@ def main():
             (['--gl', 'nonsense'], '--gl'),
             (['--prop', 'x=y'], '--prop'),
             (['--not-an-option'], '--not-an-option'),
+            (['--screenshot', 'a b.png'], '--screenshot'),
             ([os.path.join(cli, 'missing.apk')], 'There is no file'),
         ]
         for args, word in bad:
@@ -440,6 +441,24 @@ def main():
                 check(f'bad option {" ".join(args)} is refused cleanly', False, 'timed out')
     finally:
         shutil.rmtree(cli, ignore_errors=True)
+
+    # ---- the command line conveniences ----
+    v = subprocess.run([BIN, '--version'], capture_output=True, text=True, timeout=15)
+    check('--version names the version and the original authors',
+          v.returncode == 0 and 'tinydroid ' in v.stdout and 'The Tinydroid Authors' in v.stdout
+          and 'PolyForm Noncommercial' in v.stdout, f'{v.returncode} {v.stdout[:160]!r}')
+    mini = tempfile.mkdtemp(prefix='tinydroid-list-')
+    try:
+        d = os.path.join(mini, 'data', 'data', 'system', 'apps')
+        os.makedirs(d)
+        with open(os.path.join(d, 'data-app-demo.apk.txt'), 'w', encoding='utf-8') as f:
+            f.write('2 123\ncom.example.demo\nDemo App\ncom.example.demo.Main\n1.2\n1 30 0 0 0 en-US\n')
+        r = subprocess.run([BIN, '--list-apps', '--data', os.path.join(mini, 'data'), '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=15)
+        check('--list-apps prints package, name and version',
+              r.returncode == 0 and 'com.example.demo\tDemo App\t1.2' in r.stdout, f'{r.returncode} {r.stdout[:160]!r}')
+    finally:
+        shutil.rmtree(mini, ignore_errors=True)
 
 if __name__ == '__main__':
     try:

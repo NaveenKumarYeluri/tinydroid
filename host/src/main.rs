@@ -157,6 +157,30 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
     if !r.is_empty() && !r.starts_with('/') { return None; }
     Some(match r.strip_prefix("/Computer") { Some(k) if !share.is_empty() && (k.is_empty() || k.starts_with('/')) => format!("{share}{k}"), _ => format!("{data}/storage/emulated/0{r}") })
 }
+/// Print the apps whose metadata has been read, package, name and version per line.
+fn list_apps(data: &str, sys: &str) {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    for dir in [format!("{data}/data/system/apps"), format!("{sys}/system/etc/apps")] {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("txt") { continue; }
+            let key = p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            if !seen.insert(key) { continue; }
+            let s = std::fs::read_to_string(&p).unwrap_or_default();
+            let mut l = s.lines();
+            let _head = l.next();
+            let (Some(pkg), Some(label)) = (l.next(), l.next()) else { continue };
+            let _main = l.next();
+            let ver = l.next().unwrap_or("");
+            if pkg.is_empty() { continue; }
+            rows.push((pkg.to_string(), label.to_string(), ver.to_string()));
+        }
+    }
+    rows.sort();
+    for (pkg, label, ver) in rows { println!("{pkg}\t{label}\t{ver}"); }
+}
 /// An address from an app is passed to the page in a bounded form, at most 2048 bytes and on a character boundary.
 fn capped_url(s: &str) -> &str {
     const MAX: usize = 2048;
@@ -199,7 +223,10 @@ fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1
 const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
 #[cfg(not(windows))]
 const FIRST: &str = "";
-const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
+const HELP: &str = "  --version, -V    print version and the original authors
+  --list-apps      list the apps known in the data folder, as package<TAB>name<TAB>version
+  --screenshot FILE  without a window: wait for the screen and save it there as PNG (no spaces in the path)
+  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .zip) is installed for good, a folder with base.apk and its parts is used where it is
   --net            let apps use the network of this computer
@@ -222,7 +249,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 /// A bad option is a message, not a crash.
@@ -237,7 +264,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -308,6 +335,9 @@ fn main() {
             "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
             "--trace" if cfg!(feature = "trace") => o.trace = traces(&v),
             "--raw" if cfg!(feature = "trace") => { raw = a[i - 1..].to_vec(); break; }
+            "--version" | "-V" => { println!("tinydroid {}\nOriginal Tinydroid by The Tinydroid Authors (https://github.com/zhinea/tinydroid)\nNoncommercial fork: https://github.com/NaveenKumarYeluri/tinydroid\nPolyForm Noncommercial License 1.0.0", env!("CARGO_PKG_VERSION")); return; }
+            "--list-apps" => { o.list = true; i -= 1; }
+            "--screenshot" => { if v.is_empty() || v.chars().any(|c| c.is_whitespace() || c == ';') { eprintln!("--screenshot: FILE must be a path without spaces or semicolons"); std::process::exit(2); } o.shot = Some(v); }
             "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{FIRST}{HELP}"); return; }
             s if s.starts_with("--") => { eprintln!("unknown option {s}\n{FIRST}{HELP}"); std::process::exit(2); }
             s => { o.apk = s.into(); i -= 1; }
@@ -318,12 +348,15 @@ fn main() {
     let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
     let at = |p: &str| home.join(p).to_string_lossy().into_owned();
     if o.data.is_empty() { o.data = at("storage"); }
+    if o.list { if o.sys.is_empty() { o.sys = at("image"); } list_apps(&o.data, &o.sys); return; }
+    if let Some(f) = &o.shot { o.script = format!("wait 3000; shot {f}"); }
+    let headless = a.iter().any(|x| x == "--script" || x == "--screenshot");
     #[cfg(windows)]
     {
         tinydroid_core::lang::speak(&language(&o));
         if let Some(d) = pick { std::process::exit(os::window::helper(&d, o.from, &o.apps)); }
         if let Some(d) = probe { std::process::exit(os::check::probe(&d)); }
-        o.window = o.serve.is_none() && raw.is_empty() && !o.program && !a.iter().any(|x| x == "--script");
+        o.window = o.serve.is_none() && raw.is_empty() && !o.program && !headless;
         if !o.window { os::console(); } else { o.cfg.net = !off; if o.adb.is_none() { o.adb = Some(5555); } }
     }
     if noadb { o.adb = None; }
@@ -341,7 +374,7 @@ fn main() {
         std::process::exit(2);
     }
     if o.sys.is_empty() { o.sys = at("image"); }
-    one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
+    one::claim(&mut o, !raw.is_empty() || headless);
     let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
