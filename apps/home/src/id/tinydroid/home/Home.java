@@ -130,6 +130,7 @@ public class Home extends Activity {
         if (own(a)) { open(a); return; }
         final List<String> l = new ArrayList<>();
         l.add(tr("Open"));
+        l.add(tr("Rename"));
         l.add(tr("Clear data"));
         boolean blocked = Prefs.netBlocked(a.pkg);
         l.add(blocked ? tr("Allow network") : tr("Block network"));
@@ -137,10 +138,20 @@ public class Home extends Activity {
         new AlertDialog.Builder(this).setTitle(a.label + " " + a.version).setItems(l.toArray(new String[0]), (d, i) -> {
             int k = 0;
             if (i == k++) open(a);
+            else if (i == k++) rename(a);
             else if (i == k++) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); }
             else if (i == k++) { Prefs.netBlocked(a.pkg, !blocked); Toast.makeText(this, blocked ? tr("The network is allowed for {0} again", a.label) : tr("The network is blocked for {0}", a.label), 0).show(); }
             else { Apps.remove(a); reload(); }
         }).show();
+    }
+    void rename(Apps.App a) {
+        final EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setText(a.label);
+        e.setSelection(0, e.getText().length());
+        new AlertDialog.Builder(this).setTitle(tr("Rename app")).setView(e)
+            .setPositiveButton(tr("OK"), (d, i) -> { Apps.rename(a, e.getText().toString()); reload(); })
+            .setNegativeButton(tr("Cancel"), null).show();
     }
 
     /** Four columns of apps, drawn by one view. */
@@ -171,6 +182,7 @@ public class Home extends Activity {
                     n = a.label;
                     int r = a.ram();
                     if (r > 0) m = Math.round(r / 1024f) + " MB";
+                    if (Prefs.netBlocked(a.pkg)) m = tr("Blocked");
                     if (own(a)) { if (a.file.equals("/files")) files(c); else knobs(c); c.drawText(n, cx, top + i56 + dp(17), t); continue; }
                     Bitmap b = icons.get(a.pkg);
                     if (b == null) { b = a.icon(); if (b != null) icons.put(a.pkg, b); }

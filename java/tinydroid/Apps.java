@@ -68,6 +68,7 @@ public final class Apps {
             long size = Bundles.size(f.getPath());
             if (!s[0].equals("2 " + size)) return null;
             a.file = f.getPath(); a.pkg = s[1]; a.label = s[2]; a.main = s[3]; a.version = s[4];
+            try { File n = new File(DIR, key(f.getPath()) + ".name"); if (n.exists()) { String x = read(n).trim(); if (!x.isEmpty()) a.label = x; } } catch (Exception e) { }
             String[] n = s[5].split(" ");
             a.code = Integer.parseInt(n[0]); a.target = Integer.parseInt(n[1]); a.icon = Integer.parseInt(n[2]); a.theme = Integer.parseInt(n[3]); a.home = n[4].equals("1");
             a.size = size; a.time = f.lastModified(); a.system = a.file.startsWith("/system/"); a.named = a.system || n.length > 5 && n[5].equals(tongues());
@@ -237,6 +238,14 @@ public final class Apps {
         // what a link leads to stays
         try { if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode)) { f.delete(); return; } } catch (android.system.ErrnoException e) { return; }
         File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
+    /** A name that the user chose for an app on the home screen; an empty name goes back to the app's own. */
+    public static void rename(App a, String label) {
+        String n = label == null ? "" : label.replace('\n', ' ').replace('\r', ' ').trim();
+        if (n.length() > 80) n = n.substring(0, 80);
+        File f = new File(DIR, key(a.file) + ".name");
+        if (n.isEmpty()) { f.delete(); return; }
+        try { write(f, n.getBytes("UTF-8")); a.label = n; } catch (Exception e) { android.util.Log.w("tinydroid", "rename " + a.pkg, e); }
+    }
     /** Forget everything an app has stored, and what it has been allowed. */
     public static void clear(App a) { clear(a.pkg); }
     static void clear(String pkg) { for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File(Store.ROOT, "Android/data/" + pkg) }) rm(f); }
@@ -250,6 +259,7 @@ public final class Apps {
         forget(a);
         Accounts.gone(a.pkg);
         Sync.gone(a.pkg);
+        new File(DIR, key(a.file) + ".name").delete();
         rm(new File(a.file)); rm(new File(Bundles.OBB, a.pkg));
         turn++;
         Sys.host("removed " + a.file);
