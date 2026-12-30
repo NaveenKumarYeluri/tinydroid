@@ -66,6 +66,7 @@ pub fn buf_at(vm: &Vm, b: Ref) -> *mut u8 {
 pub fn inflate_cached(vm: &mut Vm, z: &crate::zip::Zip, name: &str) -> Option<&'static [u8]> {
     let e = z.entry(name)?;
     if e.method == 0 { return Some(z.raw(&e)); }
+    if e.size as u64 > crate::zip::MAX_ENTRY { return None; }
     let key = (z.data.as_ptr() as usize, e.lho);
     if let Some(d) = vm.ext.fw.inflated.get(&key) { return Some(d); }
     let mut out: Option<&'static [u8]> = None;

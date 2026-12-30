@@ -3,6 +3,8 @@
 use crate::dex::{hash_bytes, rd16, rd32};
 use crate::vm::Vm;
 
+/// An entry that claims to unpack to more than this is not unpacked: a few bytes of an archive must not become gigabytes.
+pub const MAX_ENTRY: u64 = 256 << 20;
 #[cfg_attr(test, derive(Default))]
 pub struct Zip { pub data: &'static [u8], pub cd: usize, pub count: u32, tab: Vec<u32>, order: Vec<u32>, pub path: String }
 #[derive(Clone, Copy)]
@@ -82,6 +84,7 @@ impl Zip {
     /// Uncompressed content; borrowed from the mapping when stored.
     pub fn read(&self, name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
         let e = self.entry(name)?;
+        if e.size as u64 > MAX_ENTRY { return None; }
         let r = self.raw(&e);
         if e.method == 0 { crate::mem::all(r); return Some(r.into()); }
         crate::inflate::whole(r, e.size as usize).map(|v| v.into())

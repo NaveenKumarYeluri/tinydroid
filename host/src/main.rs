@@ -157,6 +157,14 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
     if !r.is_empty() && !r.starts_with('/') { return None; }
     Some(match r.strip_prefix("/Computer") { Some(k) if !share.is_empty() && (k.is_empty() || k.starts_with('/')) => format!("{share}{k}"), _ => format!("{data}/storage/emulated/0{r}") })
 }
+/// An address from an app is passed to the page in a bounded form, at most 2048 bytes and on a character boundary.
+fn capped_url(s: &str) -> &str {
+    const MAX: usize = 2048;
+    if s.len() <= MAX { return s; }
+    let mut end = MAX;
+    while !s.is_char_boundary(end) { end -= 1; }
+    &s[..end]
+}
 /// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
 fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
@@ -536,7 +544,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             link::turn(&mut m, &o.data);
             one::look(&mut m);
             for e in m.events() {
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("url http") => { w.borrow_mut().tell(capped_url(&s)); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() { become_("", "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); }
@@ -969,7 +977,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Other(s) if s.starts_with("caret ") => { let v: Vec<i32> = s.split(' ').filter_map(|n| n.parse().ok()).collect(); if let [l, t, r, b] = v[..] { w::caret(l, t, r, b); } }
                 Event::Other(s) if s.starts_with("chosen ") => w::chosen(match &s[7..] { "on" => 1, "off" => 2, _ => 0 }),
                 Event::Other(s) if s.starts_with("reveal ") => if let Some(p) = outside(&o.data, &o.share, &s[7..]) { w::explore(&p) },
-                Event::Other(s) if s.starts_with("url http") => { let u = &s[4..]; if w::yes(&format!("{}\n\n{}", tr!("An app wants to open this page in the browser:"), u.chars().take(300).collect::<String>())) { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); } }
+                Event::Other(s) if s.starts_with("url http") => { let u = capped_url(&s[4..]); if w::yes(&format!("{}\n\n{}", tr!("An app wants to open this page in the browser:"), u.chars().take(300).collect::<String>())) { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); } }
                 Event::Other(s) if s.starts_with("language ") => w::bar_changed(),
                 _ => {}
             }

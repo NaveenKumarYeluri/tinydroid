@@ -13,6 +13,7 @@ pub struct Asset { pub src: &'static [u8], pub comp: bool, pub size: u64, pub po
 impl Asset {
     pub fn new(z: &crate::zip::Zip, name: &str) -> Option<Asset> {
         let e = z.entry(name)?;
+        if e.method != 0 && e.size as u64 > crate::zip::MAX_ENTRY { return None; }
         let src = z.raw(&e);
         let mut a = Asset { src, comp: e.method != 0, size: e.size as u64, pos: 0, inf: None, whole: None, file: None };
         if a.comp && e.size < 32 << 10 { crate::mem::all(src); a.whole = miniz_oxide::inflate::decompress_to_vec(src).ok(); }
