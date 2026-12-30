@@ -231,7 +231,7 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --privacy-report print what is kept locally about apps, network and disk (nothing is sent)
   --backup FILE    save the data folder to a zip file (stored, uncompressed); --export is the same
   --restore FILE   unpack a backup that --backup made into the data folder; --import is the same
-  --screenshot FILE  without a window: wait for the screen and save it there as PNG (no spaces in the path)
+  --screenshot FILE  without a window: wait for the screen and save it there as PNG
   --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .zip) is installed for good, a folder with base.apk and its parts is used where it is
@@ -346,7 +346,7 @@ fn main() {
             "--privacy-report" => { o.report = true; i -= 1; }
             "--backup" | "--export" => { if v.is_empty() { bad_opt("--backup", &v); } o.backup = Some(v); }
             "--restore" | "--import" => { if v.is_empty() { bad_opt("--restore", &v); } o.restore = Some(v); }
-            "--screenshot" => { if v.is_empty() || v.chars().any(|c| c.is_whitespace() || c == ';') { eprintln!("--screenshot: FILE must be a path without spaces or semicolons"); std::process::exit(2); } o.shot = Some(v); }
+            "--screenshot" => { if v.is_empty() || v.chars().any(|c| c == ';' || c.is_control()) { eprintln!("--screenshot: FILE must not be empty or contain semicolons or control characters"); std::process::exit(2); } o.shot = Some(v); }
             "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{FIRST}{HELP}"); return; }
             s if s.starts_with("--") => { eprintln!("unknown option {s}\n{FIRST}{HELP}"); std::process::exit(2); }
             s => { o.apk = s.into(); i -= 1; }
@@ -834,8 +834,10 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let (sw, sh) = (m.size().0 as usize, m.size().1 as usize);
                 let px = match px { Some(p) => p, None => { println!("nothing drawn yet"); continue; } };
                 let d = tinydroid_core::gfx::image::encode_png(sw, sh, false, &|x, y| px[y * sw + x]);
-                std::fs::write(w[1], d).map_err(|e| e.to_string())?;
-                println!("{:7.3} saved {}", t0.elapsed().as_secs_f64(), w[1]);
+                let path = c[4..].trim();
+                if path.is_empty() { return Err("shot: no file".into()); }
+                std::fs::write(path, d).map_err(|e| e.to_string())?;
+                println!("{:7.3} saved {}", t0.elapsed().as_secs_f64(), path);
             }
             "mem" => { mem(&mut m, c[3..].trim()); if std::env::var_os("TINYDROID_GC_COUNT").is_some() { print!("{}", m.vm.gc_report()); } }
             "io" => println!("{:7.3} {}{}", t0.elapsed().as_secs_f64(), wrote(), disk::report(f(1).max(12.) as usize)),
