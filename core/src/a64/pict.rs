@@ -93,6 +93,7 @@ pub fn functions(r: &mut dyn Table) {
         let n = vm.ext.files.fstat(fd).map_or(0, |s| s.size);
         let p = vm.ext.files.seek(fd, 0, 1).unwrap_or(0);
         let all = (n - p.min(n)) as usize;
+        if all > crate::zip::MAX_ENTRY as usize { return no(7); }
         let mut v = vec![0; all.min(64)];
         if !v.is_empty() && vm.ext.files.read(fd, &mut v, Some(p), &mut |_| {}).is_ok() && !image::maybe(&v) { return no(9); }
         v.resize(all, 0);

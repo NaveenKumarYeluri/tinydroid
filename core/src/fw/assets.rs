@@ -13,7 +13,7 @@ pub struct Asset { pub src: &'static [u8], pub comp: bool, pub size: u64, pub po
 impl Asset {
     pub fn new(z: &crate::zip::Zip, name: &str) -> Option<Asset> {
         let e = z.entry(name)?;
-        if e.method != 0 && e.size as u64 > crate::zip::MAX_ENTRY { return None; }
+        if e.size as u64 > crate::zip::MAX_ENTRY { return None; }
         let src = z.raw(&e);
         let mut a = Asset { src, comp: e.method != 0, size: e.size as u64, pos: 0, inf: None, whole: None, file: None };
         if a.comp && e.size < 32 << 10 { crate::mem::all(src); a.whole = miniz_oxide::inflate::decompress_to_vec(src).ok(); }
@@ -38,7 +38,7 @@ impl Asset {
         let (i, at, out) = self.inf.as_mut().unwrap();
         match i.run(&self.src[*at..], b) { Ok((c, p, _)) => { *at += c; *out += p as u64; p } Err(_) => 0 }
     }
-    pub fn all(mut self) -> Vec<u8> { if let Some(w) = self.whole.take() { return w; } let mut v = vec![0; self.size as usize]; self.pos = 0; let n = self.read(&mut v); v.truncate(n); v }
+    pub fn all(mut self) -> Vec<u8> { if let Some(w) = self.whole.take() { return w; } if self.size > crate::zip::MAX_ENTRY { return Vec::new(); } let mut v = vec![0; self.size as usize]; self.pos = 0; let n = self.read(&mut v); v.truncate(n); v }
 }
 
 // Android 11 LP64 places a pthread_mutex_t at the head of the opaque
@@ -231,7 +231,9 @@ fn from_fd(vm: &mut Vm, format: u32, fd: Ref, name: Ref, part: Option<(u64, u64)
     let fd = crate::natives::io::fd_int(vm, fd);
     let size = vm.ext.files.fstat(fd).map_or(0, |s| s.size);
     let (at, n) = part.unwrap_or((0, size));
-    let mut b = vec![0; if at > size { 0 } else { n.min(size - at) as usize }];
+    let n = if at > size { 0 } else { n.min(size - at) };
+    if n > crate::zip::MAX_ENTRY { return err("Ljava/io/IOException;", format!("Failed to load asset path {name} from fd {fd}")); }
+    let mut b = vec![0; n as usize];
     let mut got = 0;
     while got < b.len() { match vm.ext.files.read(fd, &mut b[got..], Some(at + got as u64), &mut |_| {}) { Ok(Some(k)) if k > 0 => got += k, _ => break } }
     if b.is_empty() || got < b.len() { return err("Ljava/io/IOException;", format!("Failed to load asset path {name} from fd {fd}")); }
