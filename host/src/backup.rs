@@ -33,14 +33,14 @@ fn dos(t: SystemTime) -> (u16, u16) {
     let days = (secs / 86400) as i64;
     let sod = secs % 86400;
     let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
     let doe = z - era * 146097;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     let mut y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
+    let m = mp + (if mp < 10 { 3 } else { -9 });
     if m <= 2 { y += 1; }
     let y = y.clamp(1980, 2107) as u16;
     let time = (((sod / 3600) as u16) << 11) | ((((sod / 60) % 60) as u16) << 5) | ((sod % 60) as u16 / 2);
