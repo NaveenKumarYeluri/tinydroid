@@ -24,7 +24,13 @@ Most settings are in the app Settings on the home screen of the device. They are
 
 You need 64-bit Windows 10 (1803) or newer.
 
-Unpack the whole ZIP into a folder and start `tinydroid-v<version>.exe`. The program is not signed, so Windows may show "Windows protected your PC" the first time: choose "More info", then "Run anyway".
+From [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases), choose the right file:
+
+- **First install:** download `tinydroid-v<version>.zip`, unpack the whole ZIP into a folder, then start the `tinydroid-v<version>.exe` inside that folder. The `image` folder and the other files must stay next to the program.
+- **Update:** download `tinydroid-v<version>.exe` and copy it into the folder of the version you already use, replacing the old program. The `.exe` alone is not a complete download; without the `image` folder it says that `image` is missing.
+- **Self-check:** `tinydroid-v<version>-check.zip` is only for `Check.cmd`.
+
+The program is not signed, so Windows may show "Windows protected your PC" the first time: choose "More info", then "Run anyway".
 
 ### A virus warning
 
@@ -215,7 +221,7 @@ The log is `storage\tinydroid.log` on Windows; on Linux it is printed. It can co
 
 To keep or move apps and their data, close Tinydroid and run `tinydroid --backup backup.zip` (or `--data FOLDER --backup backup.zip`). `tinydroid --restore backup.zip` unpacks it into the data folder again. Backups are ordinary zip files with stored entries; they contain the same files as the data folder, so keep them private.
 
-On Windows, `Check.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. It needs `tinydroid-v<version>-check.zip` from [Releases](https://github.com/zhinea/tinydroid/releases), unpacked into the folder of the program. The result is in `storage\check.txt` and contains no personal data.
+On Windows, `Check.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. It needs `tinydroid-v<version>-check.zip` from [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases), unpacked into the folder of the program. The result is in `storage\check.txt` and contains no personal data.
 
 If an app stops by itself, try it once with `--no-jit` and once with `--no-pack`. If one of the two helps, please say so in the report.
 

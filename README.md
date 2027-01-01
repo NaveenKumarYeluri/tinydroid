@@ -39,15 +39,20 @@ This is a noncommercial fork of [Tinydroid](https://github.com/zhinea/tinydroid)
 
 ## Get it
 
-Tinydroid is free for personal and other noncommercial use.
+Tinydroid is free for personal and other noncommercial use. Download from [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases).
 
-**Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
+### Which file to download
 
-**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
+| File | Use it for |
+|---|---|
+| `tinydroid-v<version>.zip` | **Windows first install:** extract the whole ZIP to a folder, then run the `.exe` inside it. Keep the `image` folder beside the program. |
+| `tinydroid-v<version>.exe` | **Windows update only:** copy it into an existing extracted Tinydroid folder that already has `image` beside the program. It is not a standalone program; on its own it reports that the `image` folder is missing. |
+| `tinydroid-v<version>-check.zip` | Only needed by `Check.cmd` for the Windows self-check. It is not the main program. |
+| `tinydroid-v<version>-linux-x86_64.tar.xz` | **Linux x86-64:** extract it, run `./tinydroid --serve 8080` (add `--net` to let apps use the network), and open http://localhost:8080. |
+| `openjdk-classes-src.tar.gz` | Source code for the OpenJDK classes in the system image. Not needed to run Tinydroid. |
+| `SHA256SUMS`, `LICENSE.txt`, `NOTICE.txt` | Checksums and licence files. |
 
-    ./tinydroid --serve 8080 --net
-
-and open http://localhost:8080.
+On Windows the program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
