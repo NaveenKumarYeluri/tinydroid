@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 ସମୟ ମଣ୍ଡଳ
+
+Search apps
+ଆପ୍ସ ଖୋଜନ୍ତୁ
+
+Add to favourites
+ପସନ୍ଦରେ ଯୋଡ଼ନ୍ତୁ
+
+Remove from favourites
+ପସନ୍ଦରୁ ହଟାନ୍ତୁ

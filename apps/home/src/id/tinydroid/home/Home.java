@@ -7,7 +7,7 @@ import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.os.*;
-import android.text.TextUtils;
+import android.text.*;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -22,9 +22,12 @@ public class Home extends Activity {
     static final int LIMIT = 50;
     final Handler h = new Handler(Looper.getMainLooper());
     final List<Apps.App> apps = new ArrayList<>();
+    final List<Apps.App> vis = new ArrayList<>();
     final Map<String, Bitmap> icons = new HashMap<>();
     int waiting, seen;
     Grid grid;
+    EditText search;
+    String query = "";
     TextView clock, date, used;
     Gauge gauge;
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -70,6 +73,19 @@ public class Home extends Activity {
         gauge = new Gauge(this);
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, dp(8)); gl.setMargins(dp(12), dp(10), dp(12), dp(10));
         sheet.addView(gauge, gl);
+        search = new EditText(this);
+        search.setHint(tr("Search apps"));
+        search.setSingleLine(true);
+        search.setTextSize(16);
+        search.setTextColor(0xff17233d);
+        search.setHintTextColor(0xff8a99b5);
+        search.setPadding(dp(8), dp(4), dp(8), dp(4));
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            public void afterTextChanged(Editable s) { query = s.toString().trim().toLowerCase(Locale.ROOT); filter(); if (grid != null) grid.fill(); }
+        });
+        sheet.addView(search, new LinearLayout.LayoutParams(-1, -2));
         grid = new Grid(this);
         sheet.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(sheet, lies ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
@@ -108,12 +124,20 @@ public class Home extends Activity {
             f.file = x[0]; f.pkg = getPackageName(); f.main = "id.tinydroid.home." + x[1]; f.label = x[2]; f.version = "";
             apps.add(f);
         }
-        apps.sort((x, y) -> x.label.compareToIgnoreCase(y.label));
+        apps.sort((x, y) -> { boolean fx = Prefs.fav(x.pkg), fy = Prefs.fav(y.pkg); if (fx != fy) return fx ? -1 : 1; return x.label.compareToIgnoreCase(y.label); });
+        filter();
         final List<String> w = Apps.fresh();
         waiting = w.size();
         grid.fill();
         if (w.isEmpty()) { names(); return; }
         new Thread(() -> { Apps.App a = Apps.add(w.get(0)); h.post(a == null && new java.io.File(w.get(0)).exists() ? () -> { Toast.makeText(this, tr("This APK can't be read"), 1).show(); waiting = 0; grid.fill(); } : this::reload); }, "installer").start();
+    }
+    void filter() {
+        vis.clear();
+        for (Apps.App a : apps) {
+            String q = query, label = a.label.toLowerCase(Locale.ROOT), pkg = a.pkg == null ? "" : a.pkg.toLowerCase(Locale.ROOT);
+            if (q.isEmpty() || label.contains(q) || pkg.contains(q)) vis.add(a);
+        }
     }
     private static String asked;
     /** What apps are called in the language that the device speaks now: they are asked once more, one after the other, and keep their old names until then. */
@@ -131,6 +155,8 @@ public class Home extends Activity {
         final List<String> l = new ArrayList<>();
         l.add(tr("Open"));
         l.add(tr("Rename"));
+        boolean fav = Prefs.fav(a.pkg);
+        l.add(fav ? tr("Remove from favourites") : tr("Add to favourites"));
         l.add(tr("Clear data"));
         boolean blocked = Prefs.netBlocked(a.pkg);
         l.add(blocked ? tr("Allow network") : tr("Block network"));
@@ -139,6 +165,7 @@ public class Home extends Activity {
             int k = 0;
             if (i == k++) open(a);
             else if (i == k++) rename(a);
+            else if (i == k++) { Prefs.fav(a.pkg, !fav); reload(); }
             else if (i == k++) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); }
             else if (i == k++) { Prefs.netBlocked(a.pkg, !blocked); Toast.makeText(this, blocked ? tr("The network is allowed for {0} again", a.label) : tr("The network is blocked for {0}", a.label), 0).show(); }
             else { Apps.remove(a); reload(); }
@@ -164,11 +191,11 @@ public class Home extends Activity {
         final Paint p = new Paint(3), t = new Paint(1), s = new Paint(1);
         final Rect src = new Rect(); final RectF dst = new RectF();
         final int H = dp(100); int down = -1;
-        final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
+        final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < vis.size()) { int k = down; down = -1; invalidate(); menu(vis.get(k)); } } };
         Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
         /** The first one is on the right where one reads from there. */
         private boolean back() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL; }
-        int count() { return apps.size() + waiting + 1; }
+        int count() { return vis.size() + waiting + 1; }
         @Override protected void onMeasure(int w, int hh) { setMeasuredDimension(MeasureSpec.getSize(w), (count() + 3) / 4 * H + dp(8)); }
         @Override protected void onDraw(Canvas c) {
             int w = getWidth() / 4, i56 = dp(56);
@@ -177,9 +204,9 @@ public class Home extends Activity {
                 dst.set(cx - i56 / 2f, top, cx + i56 / 2f, top + i56);
                 if (i == down) { p.setColor(0x14000000); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(4), dp(14), dp(14), p); }
                 String n, m = "";
-                if (i < apps.size()) {
-                    Apps.App a = apps.get(i);
-                    n = a.label;
+                if (i < vis.size()) {
+                    Apps.App a = vis.get(i);
+                    n = (Prefs.fav(a.pkg) ? "★ " : "") + a.label;
                     int r = a.ram();
                     if (r > 0) m = Math.round(r / 1024f) + " MB";
                     if (Prefs.netBlocked(a.pkg)) m = tr("Blocked");
@@ -225,7 +252,7 @@ public class Home extends Activity {
             int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) ((back() ? getWidth() - 1 - e.getX() : e.getX()) * 4 / getWidth()));
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
-                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) { if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); } down = -1; invalidate(); return true;
+                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) { if (i < vis.size()) open(vis.get(i)); else if (i == count() - 1) Sys.host("pick"); } down = -1; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: h.removeCallbacks(hold); down = -1; invalidate(); return true;
             }
             return true;

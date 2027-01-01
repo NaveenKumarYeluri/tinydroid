@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 સમય ઝોન
+
+Search apps
+એપ્સ શોધો
+
+Add to favourites
+મનપસંદમાં ઉમેરો
+
+Remove from favourites
+મનપસંદમાંથી કાઢો

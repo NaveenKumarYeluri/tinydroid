@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 நேர மண்டலம்
+
+Search apps
+செயலிகளைத் தேடு
+
+Add to favourites
+பிடித்தவையில் சேர்
+
+Remove from favourites
+பிடித்தவையிலிருந்து நீக்கு

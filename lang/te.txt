@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 సమయ మండలం
+
+Search apps
+యాప్‌లను వెతకండి
+
+Add to favourites
+ఇష్టమైనవాటికి జోడించండి
+
+Remove from favourites
+ఇష్టమైనవాటి నుండి తొలగించండి

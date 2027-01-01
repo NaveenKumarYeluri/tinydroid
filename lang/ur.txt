@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 ٹائم زون
+
+Search apps
+ایپس تلاش کریں
+
+Add to favourites
+پسندیدہ میں شامل کریں
+
+Remove from favourites
+پسندیدہ سے ہٹائیں

@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 সময় মণ্ডল
+
+Search apps
+এপসমূহ বিচাৰক
+
+Add to favourites
+পছন্দত যোগ কৰক
+
+Remove from favourites
+পছন্দৰ পৰা আঁতৰাওক

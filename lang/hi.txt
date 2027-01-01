@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 समय क्षेत्र
+
+Search apps
+ऐप्स खोजें
+
+Add to favourites
+पसंदीदा में जोड़ें
+
+Remove from favourites
+पसंदीदा से हटाएं

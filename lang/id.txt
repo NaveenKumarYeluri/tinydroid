@@ -95,6 +95,15 @@ Hapus data
 Cleared the data of {0}
 Data {0} dihapus
 
+Search apps
+Cari aplikasi
+
+Add to favourites
+Tambahkan ke favorit
+
+Remove from favourites
+Hapus dari favorit
+
 Rename app
 Ganti nama aplikasi
 

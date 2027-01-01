@@ -165,3 +165,12 @@ Search languages
 
 Time zone
 സമയ മേഖല
+
+Search apps
+ആപ്പുകൾ തിരയുക
+
+Add to favourites
+പ്രിയപ്പെട്ടവയിൽ ചേർക്കുക
+
+Remove from favourites
+പ്രിയപ്പെട്ടവയിൽ നിന്ന് നീക്കുക
