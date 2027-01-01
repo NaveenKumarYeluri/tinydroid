@@ -96,7 +96,7 @@ mod tests {
             ("en-ID,id-ID".into(), "en", "Cancel".into()), ("en".into(), "en", "Cancel".into()), ("xx-ID".into(), "en", "Cancel".into()), ("".into(), "en", "Cancel".into()), ("xx,id".into(), "id", "Batal".into()),
         ];
         for (code, cancel) in indian { all.push((format!("{code}-IN"), code, cancel.to_string())); }
-        all.push(("Urdu,hi".into(), "ur", "منسوخ کریں".into()));
+        all.push(("ur-PK,hi".into(), "ur", "منسوخ کریں".into()));
         for (tags, is, cancel) in all {
             speak(&tags);
             assert_eq!(name(), is, "{tags}");
