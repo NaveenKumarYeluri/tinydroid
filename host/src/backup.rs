@@ -71,16 +71,10 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>, out_abs:
     Ok(())
 }
 
-pub fn save(data: &str, out: &str) -> Result<(), String> {
-    let root = Path::new(data);
-    if !root.is_dir() { return Err(format!("{data}: not a folder")); }
-    let out_path = Path::new(out);
-    let out_abs = std::path::absolute(out_path).ok();
-    let mut entries = Vec::new();
-    walk(root, "", &mut entries, &out_abs).map_err(|e| format!("{data}: {e}"))?;
+fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> Result<(), String> {
     if entries.len() > 65534 { return Err("too many entries for a zip backup (65534 at most)".into()); }
     let (time, date) = dos(SystemTime::now());
-    let f = File::create(out_path).map_err(|e| format!("{out}: {e}"))?;
+    let f = File::create(out).map_err(|e| format!("{out}: {e}"))?;
     let mut w = io::BufWriter::new(f);
     let mut central = Vec::new();
     let mut offset = 0u64;
@@ -130,8 +124,87 @@ pub fn save(data: &str, out: &str) -> Result<(), String> {
     w16(&mut w, count as u16).map_err(ioe)?; w16(&mut w, count as u16).map_err(ioe)?;
     w32(&mut w, central.len() as u32).map_err(ioe)?; w32(&mut w, cd_offset as u32).map_err(ioe)?; w16(&mut w, 0).map_err(ioe)?;
     w.flush().map_err(ioe)?;
-    println!("backed up {count} entries ({:.1} MB) to {out}", total as f64 / 1048576.0);
+    println!("{label} {count} entries ({:.1} MB) to {out}", total as f64 / 1048576.0);
     Ok(())
+}
+
+pub fn save(data: &str, out: &str) -> Result<(), String> {
+    let root = Path::new(data);
+    if !root.is_dir() { return Err(format!("{data}: not a folder")); }
+    let out_path = Path::new(out);
+    let out_abs = std::path::absolute(out_path).ok();
+    let mut entries = Vec::new();
+    walk(root, "", &mut entries, &out_abs).map_err(|e| format!("{data}: {e}"))?;
+    write_zip(entries, out, "backed up")
+}
+
+fn add_tree(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>, seen: &mut std::collections::BTreeSet<String>) -> io::Result<()> {
+    let p = root.join(rel);
+    let Ok(m) = fs::symlink_metadata(&p) else { return Ok(()) };
+    if m.file_type().is_symlink() { return Ok(()); }
+    if m.is_dir() {
+        if seen.insert(rel.to_string()) { out.push((format!("{rel}/"), p, true)); }
+        let mut byte = Vec::new();
+        walk(&root.join(rel), rel, &mut byte, &None)?;
+        for (name, path, dir) in byte { if seen.insert(name.clone()) { out.push((name, path, dir)); } }
+    } else if m.is_file() && seen.insert(rel.to_string()) {
+        out.push((rel.to_string(), p, false));
+    }
+    Ok(())
+}
+
+/// Save one installed app: its APK or split folder, metadata and its data folders.
+pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> {
+    let root = Path::new(data);
+    if !root.is_dir() { return Err(format!("{data}: not a folder")); }
+    if pkg.is_empty() || pkg.len() > 200 || pkg == "." || pkg == ".." || pkg.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')) {
+        return Err(format!("{pkg:?}: bad package name"));
+    }
+    let meta = root.join("data/system/apps");
+    let mut key = None;
+    if let Ok(rd) = fs::read_dir(&meta) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("txt") { continue; }
+            let s = fs::read_to_string(&p).unwrap_or_default();
+            let mut l = s.lines();
+            let _ = l.next();
+            if l.next() == Some(pkg) {
+                key = p.file_stem().and_then(|x| x.to_str()).map(String::from);
+                break;
+            }
+        }
+    }
+    let Some(key) = key else { return Err(format!("{pkg}: app not found in {data}/data/system/apps")); };
+    if key.starts_with("system-") { return Err(format!("{pkg}: system apps live in the image and cannot be exported here")); }
+    let mut entries = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    add_tree(root, &format!("data/system/apps/{key}.txt"), &mut entries, &mut seen).map_err(ioe)?;
+    if let Ok(rd) = fs::read_dir(&meta) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with(&format!("{key}.")) {
+                add_tree(root, &format!("data/system/apps/{n}"), &mut entries, &mut seen).map_err(ioe)?;
+            }
+        }
+    }
+    if let Ok(rd) = fs::read_dir(root.join("data/app")) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let rel = format!("data/app/{n}");
+            if rel.replace('/', "-") == key {
+                add_tree(root, &rel, &mut entries, &mut seen).map_err(ioe)?;
+            }
+        }
+    }
+    for rel in [
+        format!("data/system/state/{pkg}"), format!("data/system/grants/{pkg}"), format!("data/user/0/{pkg}"), format!("data/user_de/0/{pkg}"), format!("data/data/{pkg}"),
+        format!("storage/emulated/0/Android/data/{pkg}"), format!("storage/emulated/0/Android/obb/{pkg}"),
+    ] {
+        add_tree(root, &rel, &mut entries, &mut seen).map_err(ioe)?;
+    }
+    if entries.is_empty() { return Err(format!("{pkg}: nothing found to export")); }
+    write_zip(entries, out, &format!("exported {pkg}"))
 }
 
 fn ioe(e: io::Error) -> String { e.to_string() }

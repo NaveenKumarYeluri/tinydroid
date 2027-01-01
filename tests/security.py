@@ -451,8 +451,15 @@ def main():
     try:
         d = os.path.join(mini, 'data', 'data', 'system', 'apps')
         os.makedirs(d)
-        with open(os.path.join(d, 'data-app-demo.apk.txt'), 'w', encoding='utf-8') as f:
+        with open(os.path.join(d, 'data-app-com.example.demo.apk.txt'), 'w', encoding='utf-8') as f:
             f.write('2 123\ncom.example.demo\nDemo App\ncom.example.demo.Main\n1.2\n1 30 0 0 0 en-US\n')
+        os.makedirs(os.path.join(mini, 'data', 'data', 'app'))
+        with open(os.path.join(mini, 'data', 'data', 'app', 'com.example.demo.apk'), 'wb') as f:
+            f.write(b'PK-demo-apk')
+        other = os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.other')
+        os.makedirs(other)
+        with open(os.path.join(other, 'secret.bin'), 'wb') as f:
+            f.write(b'not mine')
         r = subprocess.run([BIN, '--list-apps', '--data', os.path.join(mini, 'data'), '--sys', os.path.join(mini, 'nosys')],
                            capture_output=True, text=True, timeout=15)
         check('--list-apps prints package, name and version',
@@ -540,6 +547,30 @@ def main():
                 check('--restore refuses to write through a symlink',
                       r.returncode != 0 and not os.path.exists(os.path.join(outside, 'escaped.txt')),
                       f'{r.returncode} {r.stderr[:160]!r}')
+        # per-app export and import
+        one = os.path.join(mini, 'one.zip')
+        r = subprocess.run([BIN, '--export-app', 'com.example.demo', one, '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        one_ok = r.returncode == 0 and os.path.isfile(one)
+        if one_ok:
+            with zipfile.ZipFile(one) as z:
+                one_names = z.namelist()
+                one_ok = ('data/app/com.example.demo.apk' in one_names
+                          and 'data/user/0/com.example.demo/save.bin' in one_names
+                          and z.testzip() is None)
+                one_ok = one_ok and not any('com.example.other' in n for n in one_names)
+        check('--export-app saves one app with APK, metadata and data only', one_ok, f'{r.returncode} {r.stderr[:160]!r}')
+        if one_ok:
+            only = os.path.join(mini, 'only')
+            r = subprocess.run([BIN, '--import-app', one, '--data', only, '--sys', os.path.join(mini, 'nosys')],
+                               capture_output=True, text=True, timeout=30)
+            ok2 = r.returncode == 0 and os.path.isfile(os.path.join(only, 'data', 'app', 'com.example.demo.apk')) \
+                and os.path.isfile(os.path.join(only, 'data', 'user', '0', 'com.example.demo', 'save.bin')) \
+                and not os.path.exists(os.path.join(only, 'data', 'user', '0', 'com.example.other'))
+            check('--import-app restores that app', ok2, f'{r.returncode} {r.stderr[:160]!r}')
+        r = subprocess.run([BIN, '--export-app', 'no.such.app', one, '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--export-app refuses an unknown package', r.returncode != 0, f'{r.returncode}')
     finally:
         shutil.rmtree(mini, ignore_errors=True)
 
