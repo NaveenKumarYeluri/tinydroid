@@ -38,7 +38,9 @@ Do not copy or translate code of others unless its licence allows every use, als
 
 ## Translating
 
-For another language, copy [lang/id.txt](lang/id.txt), name the copy after the language (`de.txt`, or `pt-BR.txt` for one country) and put your words into the second line of each pair. The beginning of the file explains plurals and the places for names. No code has to change, and the file does not have to be complete: what is missing appears in English, and `python3 tests/lang.py -v` lists it. Where Android has the same text, take what it says in your language.
+Tinydroid includes Indonesian and the major Indian languages: Hindi (`hi`), Bengali (`bn`), Marathi (`mr`), Telugu (`te`), Tamil (`ta`), Gujarati (`gu`), Kannada (`kn`), Malayalam (`ml`), Punjabi (`pa`), Odia (`or`), Assamese (`as`) and Urdu (`ur`). Their files translate the core interface and show English for texts not translated there yet.
+
+For another language, copy [lang/id.txt](lang/id.txt), name the copy after the language (`de.txt`, or `pt-BR.txt` for one country) and put your words into the second line of each pair; adding to any existing file works the same way. The beginning of the file explains plurals and the places for names. No code has to change, and the file does not have to be complete: what is missing appears in English, and `python3 tests/lang.py -v` lists it. Where Android has the same text, take what it says in your language.
 
 ## Tests
 

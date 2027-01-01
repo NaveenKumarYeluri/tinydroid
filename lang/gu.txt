@@ -1,0 +1,167 @@
+# Gujarati (gu)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+રદ કરો
+
+OK
+બરાબર
+
+Done
+થયું
+
+Close
+બંધ કરો
+
+Open
+ખોલો
+
+Allow
+પરવાનગી આપો
+
+Don't allow
+પરવાનગી ન આપો
+
+Install
+ઇન્સ્ટોલ કરો
+
+Installing
+ઇન્સ્ટોલ થઈ રહ્યું છે
+
+Uninstall
+અનઇન્સ્ટોલ કરો
+
+Delete
+કાઢી નાખો
+
+Share
+શેર કરો
+
+Open with
+આની સાથે ખોલો
+
+Settings
+સેટિંગ્સ
+
+Files
+ફાઇલો
+
+Storage
+સ્ટોરેજ
+
+Apps
+એપ્સ
+
+Clear data
+ડેટા સાફ કરો
+
+Rename app
+એપનું નામ બદલો
+
+Network
+નેટવર્ક
+
+Network for apps
+એપ્સ માટે નેટવર્ક
+
+Block network
+નેટવર્ક બ્લોક કરો
+
+Allow network
+નેટવર્કની પરવાનગી આપો
+
+Blocked
+બ્લોક કરેલ
+
+Automatic
+સ્વયંસંચાલિત
+
+On
+ચાલુ
+
+Off
+બંધ
+
+Frames per second (FPS)
+સેકન્ડ દીઠ ફ્રેમ્સ (FPS)
+
+Dynamic
+ગતિશીલ
+
+Game mode
+ગેમ મોડ
+
+Processor
+પ્રોસેસર
+
+Game graphics (OpenGL)
+ગેમ ગ્રાફિક્સ (OpenGL)
+
+Web pages
+વેબ પૃષ્ઠો
+
+Device
+ઉપકરણ
+
+Language and time
+ભાષા અને સમય
+
+Status bar
+સ્ટેટસ બાર
+
+Show FPS
+FPS બતાવો
+
+Back
+પાછળ
+
+Home
+હોમ
+
+Window
+વિન્ડો
+
+Full screen
+પૂર્ણ સ્ક્રીન
+
+Exit full screen
+પૂર્ણ સ્ક્રીનમાંથી બહાર નીકળો
+
+Keyboard
+કીબોર્ડ
+
+Rotate
+ફેરવો
+
+Connecting
+કનેક્ટ થઈ રહ્યું છે
+
+Install {0}?
+{0} ઇન્સ્ટોલ કરવું છે?
+
+Update
+અપડેટ કરો
+
+Save
+સાચવો
+
+File name
+ફાઇલનું નામ
+
+Version {0}, {1}
+સંસ્કરણ {0}, {1}
+
+Language and region
+ભાષા અને પ્રદેશ
+
+Same as the computer
+કમ્પ્યુટર મુજબ
+
+Choose a language
+ભાષા પસંદ કરો
+
+Search languages
+ભાષાઓ શોધો
+
+Time zone
+સમય ઝોન

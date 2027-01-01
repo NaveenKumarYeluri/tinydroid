@@ -1,0 +1,167 @@
+# Assamese (as)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+বাতিল কৰক
+
+OK
+ঠিক আছে
+
+Done
+সম্পন্ন
+
+Close
+বন্ধ কৰক
+
+Open
+খোলক
+
+Allow
+অনুমতি দিয়ক
+
+Don't allow
+অনুমতি নিদিব
+
+Install
+ইনস্টল কৰক
+
+Installing
+ইনস্টল হৈ আছে
+
+Uninstall
+আনইনস্টল কৰক
+
+Delete
+মচি পেলাওক
+
+Share
+শ্বেয়াৰ কৰক
+
+Open with
+ইয়াৰ সৈতে খোলক
+
+Settings
+ছেটিংছ
+
+Files
+ফাইলসমূহ
+
+Storage
+ষ্টোৰেজ
+
+Apps
+এপসমূহ
+
+Clear data
+ডাটা মচি পেলাওক
+
+Rename app
+এপৰ নাম সলনি কৰক
+
+Network
+নেটৱৰ্ক
+
+Network for apps
+এপসমূহৰ বাবে নেটৱৰ্ক
+
+Block network
+নেটৱৰ্ক ব্লক কৰক
+
+Allow network
+নেটৱৰ্কৰ অনুমতি দিয়ক
+
+Blocked
+ব্লক কৰা হৈছে
+
+Automatic
+স্বয়ংক্ৰিয়
+
+On
+অন
+
+Off
+অফ
+
+Frames per second (FPS)
+প্ৰতি ছেকেণ্ডত ফ্ৰেম (FPS)
+
+Dynamic
+গতিশীল
+
+Game mode
+গেম মোড
+
+Processor
+প্ৰচেছৰ
+
+Game graphics (OpenGL)
+গেম গ্ৰাফিক্স (OpenGL)
+
+Web pages
+ৱেব পৃষ্ঠাসমূহ
+
+Device
+ডিভাইচ
+
+Language and time
+ভাষা আৰু সময়
+
+Status bar
+ষ্টেটাছ বাৰ
+
+Show FPS
+FPS দেখুৱাওক
+
+Back
+পিছলৈ
+
+Home
+হোম
+
+Window
+ৱিণ্ড'
+
+Full screen
+পূৰ্ণ পৰ্দা
+
+Exit full screen
+পূৰ্ণ পৰ্দাৰ পৰা ওলাই আহক
+
+Keyboard
+কীবৰ্ড
+
+Rotate
+ঘূৰাওক
+
+Connecting
+সংযোগ হৈ আছে
+
+Install {0}?
+{0} ইনস্টল কৰিবনে?
+
+Update
+আপডেট কৰক
+
+Save
+সংৰক্ষণ কৰক
+
+File name
+ফাইলৰ নাম
+
+Version {0}, {1}
+সংস্কৰণ {0}, {1}
+
+Language and region
+ভাষা আৰু অঞ্চল
+
+Same as the computer
+কম্পিউটাৰৰ দৰেই
+
+Choose a language
+ভাষা বাছনি কৰক
+
+Search languages
+ভাষা বিচাৰক
+
+Time zone
+সময় মণ্ডল

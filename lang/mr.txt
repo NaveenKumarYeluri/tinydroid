@@ -1,0 +1,167 @@
+# Marathi (mr)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+रद्द करा
+
+OK
+ठीक आहे
+
+Done
+झाले
+
+Close
+बंद करा
+
+Open
+उघडा
+
+Allow
+अनुमती द्या
+
+Don't allow
+अनुमती देऊ नका
+
+Install
+इन्स्टॉल करा
+
+Installing
+इन्स्टॉल होत आहे
+
+Uninstall
+अनइन्स्टॉल करा
+
+Delete
+हटवा
+
+Share
+शेअर करा
+
+Open with
+यासह उघडा
+
+Settings
+सेटिंग्ज
+
+Files
+फाइल्स
+
+Storage
+स्टोरेज
+
+Apps
+अॅप्स
+
+Clear data
+डेटा साफ करा
+
+Rename app
+अॅपचे नाव बदला
+
+Network
+नेटवर्क
+
+Network for apps
+अॅप्ससाठी नेटवर्क
+
+Block network
+नेटवर्क ब्लॉक करा
+
+Allow network
+नेटवर्कला अनुमती द्या
+
+Blocked
+ब्लॉक केले
+
+Automatic
+स्वयंचलित
+
+On
+सुरू
+
+Off
+बंद
+
+Frames per second (FPS)
+प्रति सेकंद फ्रेम्स (FPS)
+
+Dynamic
+डायनॅमिक
+
+Game mode
+गेम मोड
+
+Processor
+प्रोसेसर
+
+Game graphics (OpenGL)
+गेम ग्राफिक्स (OpenGL)
+
+Web pages
+वेब पृष्ठे
+
+Device
+डिव्हाइस
+
+Language and time
+भाषा आणि वेळ
+
+Status bar
+स्टेटस बार
+
+Show FPS
+FPS दाखवा
+
+Back
+मागे
+
+Home
+होम
+
+Window
+विंडो
+
+Full screen
+पूर्ण स्क्रीन
+
+Exit full screen
+पूर्ण स्क्रीनमधून बाहेर पडा
+
+Keyboard
+कीबोर्ड
+
+Rotate
+फिरवा
+
+Connecting
+कनेक्ट होत आहे
+
+Install {0}?
+{0} इन्स्टॉल करायचे?
+
+Update
+अपडेट करा
+
+Save
+जतन करा
+
+File name
+फाइलचे नाव
+
+Version {0}, {1}
+आवृत्ती {0}, {1}
+
+Language and region
+भाषा आणि प्रदेश
+
+Same as the computer
+संगणकाप्रमाणेच
+
+Choose a language
+भाषा निवडा
+
+Search languages
+भाषा शोधा
+
+Time zone
+वेळ क्षेत्र

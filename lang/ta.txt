@@ -1,0 +1,167 @@
+# Tamil (ta)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+ரத்து செய்
+
+OK
+சரி
+
+Done
+முடிந்தது
+
+Close
+மூடு
+
+Open
+திற
+
+Allow
+அனுமதி
+
+Don't allow
+அனுமதிக்க வேண்டாம்
+
+Install
+நிறுவு
+
+Installing
+நிறுவுகிறது
+
+Uninstall
+நிறுவல் நீக்கு
+
+Delete
+நீக்கு
+
+Share
+பகிர்
+
+Open with
+இதன் மூலம் திற
+
+Settings
+அமைப்புகள்
+
+Files
+கோப்புகள்
+
+Storage
+சேமிப்பு
+
+Apps
+செயலிகள்
+
+Clear data
+தரவை அழி
+
+Rename app
+செயலியின் பெயரை மாற்று
+
+Network
+பிணையம்
+
+Network for apps
+செயலிகளுக்கான பிணையம்
+
+Block network
+பிணையத்தைத் தடு
+
+Allow network
+பிணையத்தை அனுமதி
+
+Blocked
+தடுக்கப்பட்டது
+
+Automatic
+தானியங்கி
+
+On
+இயக்கு
+
+Off
+அணை
+
+Frames per second (FPS)
+வினாடிக்கு படங்கள் (FPS)
+
+Dynamic
+மாறும்
+
+Game mode
+விளையாட்டு பயன்முறை
+
+Processor
+செயலாக்கி
+
+Game graphics (OpenGL)
+விளையாட்டு வரைகலை (OpenGL)
+
+Web pages
+வலைப் பக்கங்கள்
+
+Device
+சாதனம்
+
+Language and time
+மொழி மற்றும் நேரம்
+
+Status bar
+நிலைப் பட்டி
+
+Show FPS
+FPS காட்டு
+
+Back
+பின்னால்
+
+Home
+முகப்பு
+
+Window
+சாளரம்
+
+Full screen
+முழுத்திரை
+
+Exit full screen
+முழுத்திரையிலிருந்து வெளியேறு
+
+Keyboard
+விசைப்பலகை
+
+Rotate
+சுழற்று
+
+Connecting
+இணைக்கிறது
+
+Install {0}?
+{0} நிறுவவா?
+
+Update
+புதுப்பி
+
+Save
+சேமி
+
+File name
+கோப்புப் பெயர்
+
+Version {0}, {1}
+பதிப்பு {0}, {1}
+
+Language and region
+மொழி மற்றும் பிரதேசம்
+
+Same as the computer
+கணினியைப் போலவே
+
+Choose a language
+மொழியைத் தேர்ந்தெடு
+
+Search languages
+மொழிகளைத் தேடு
+
+Time zone
+நேர மண்டலம்

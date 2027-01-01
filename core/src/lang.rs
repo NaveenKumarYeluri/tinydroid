@@ -90,12 +90,19 @@ mod tests {
     #[test]
     fn the_first_language_there_is() {
         // (this test alone changes the language of the process)
-        for (tags, is) in [("id-ID", "id"), ("id", "id"), ("jv-ID,id-ID,en-US", "id"), ("en-ID,id-ID", "en"), ("en", "en"), ("xx-ID", "en"), ("", "en"), ("xx,id", "id")] {
-            speak(tags);
+        let indian = [("hi", "रद्द करें"), ("bn", "বাতিল"), ("mr", "रद्द करा"), ("te", "రద్దు చేయండి"), ("ta", "ரத்து செய்"), ("gu", "રદ કરો"), ("kn", "ರದ್ದುಮಾಡಿ"), ("ml", "റദ്ദാക്കുക"), ("pa", "ਰੱਦ ਕਰੋ"), ("or", "ବାତିଲ୍ କରନ୍ତୁ"), ("as", "বাতিল কৰক"), ("ur", "منسوخ کریں")];
+        let mut all: Vec<(String, &str, String)> = vec![
+            ("id-ID".into(), "id", "Batal".into()), ("id".into(), "id", "Batal".into()), ("jv-ID,id-ID,en-US".into(), "id", "Batal".into()),
+            ("en-ID,id-ID".into(), "en", "Cancel".into()), ("en".into(), "en", "Cancel".into()), ("xx-ID".into(), "en", "Cancel".into()), ("".into(), "en", "Cancel".into()), ("xx,id".into(), "id", "Batal".into()),
+        ];
+        for (code, cancel) in indian { all.push((format!("{code}-IN"), code, cancel.to_string())); }
+        all.push(("Urdu,hi".into(), "ur", "منسوخ کریں".into()));
+        for (tags, is, cancel) in all {
+            speak(&tags);
             assert_eq!(name(), is, "{tags}");
-            let cancel = if is == "id" { "Batal" } else { "Cancel" };
             assert_eq!(tr!("Cancel"), cancel);
             assert_eq!(page("<a lang=\"[[en]]\" title=\"[[Cancel]]\">[[Cancel]]</a> x[y[0]] = 1"), format!("<a lang=\"{is}\" title=\"{cancel}\">{cancel}</a> x[y[0]] = 1"));
+            assert_eq!(find("Nobody has translated this"), "Nobody has translated this");
         }
         speak("id");
         assert_eq!(find("Nobody has translated this"), "Nobody has translated this");

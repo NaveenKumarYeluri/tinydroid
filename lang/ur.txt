@@ -1,0 +1,167 @@
+# Urdu (ur)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+منسوخ کریں
+
+OK
+ٹھیک ہے
+
+Done
+ہو گیا
+
+Close
+بند کریں
+
+Open
+کھولیں
+
+Allow
+اجازت دیں
+
+Don't allow
+اجازت نہ دیں
+
+Install
+انسٹال کریں
+
+Installing
+انسٹال ہو رہا ہے
+
+Uninstall
+ان انسٹال کریں
+
+Delete
+حذف کریں
+
+Share
+شیئر کریں
+
+Open with
+اس کے ساتھ کھولیں
+
+Settings
+ترتیبات
+
+Files
+فائلیں
+
+Storage
+اسٹوریج
+
+Apps
+ایپس
+
+Clear data
+ڈیٹا صاف کریں
+
+Rename app
+ایپ کا نام بدلیں
+
+Network
+نیٹ ورک
+
+Network for apps
+ایپس کے لیے نیٹ ورک
+
+Block network
+نیٹ ورک بلاک کریں
+
+Allow network
+نیٹ ورک کی اجازت دیں
+
+Blocked
+بلاک شدہ
+
+Automatic
+خودکار
+
+On
+آن
+
+Off
+آف
+
+Frames per second (FPS)
+فی سیکنڈ فریمز (FPS)
+
+Dynamic
+متحرک
+
+Game mode
+گیم موڈ
+
+Processor
+پروسیسر
+
+Game graphics (OpenGL)
+گیم گرافکس (OpenGL)
+
+Web pages
+ویب صفحات
+
+Device
+ڈیوائس
+
+Language and time
+زبان اور وقت
+
+Status bar
+اسٹیٹس بار
+
+Show FPS
+FPS دکھائیں
+
+Back
+واپس
+
+Home
+ہوم
+
+Window
+ونڈو
+
+Full screen
+مکمل اسکرین
+
+Exit full screen
+مکمل اسکرین سے باہر نکلیں
+
+Keyboard
+کی بورڈ
+
+Rotate
+گھمائیں
+
+Connecting
+کنیکٹ ہو رہا ہے
+
+Install {0}?
+{0} انسٹال کریں؟
+
+Update
+اپ ڈیٹ کریں
+
+Save
+محفوظ کریں
+
+File name
+فائل کا نام
+
+Version {0}, {1}
+ورژن {0}, {1}
+
+Language and region
+زبان اور خطہ
+
+Same as the computer
+کمپیوٹر کی طرح
+
+Choose a language
+زبان منتخب کریں
+
+Search languages
+زبانیں تلاش کریں
+
+Time zone
+ٹائم زون

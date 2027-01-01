@@ -1,0 +1,167 @@
+# Telugu (te)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+రద్దు చేయండి
+
+OK
+సరే
+
+Done
+పూర్తయింది
+
+Close
+మూసివేయండి
+
+Open
+తెరవండి
+
+Allow
+అనుమతించండి
+
+Don't allow
+అనుమతించవద్దు
+
+Install
+ఇన్‌స్టాల్ చేయండి
+
+Installing
+ఇన్‌స్టాల్ అవుతోంది
+
+Uninstall
+అన్‌ఇన్‌స్టాల్ చేయండి
+
+Delete
+తొలగించండి
+
+Share
+షేర్ చేయండి
+
+Open with
+దీనితో తెరవండి
+
+Settings
+సెట్టింగ్‌లు
+
+Files
+ఫైల్‌లు
+
+Storage
+స్టోరేజ్
+
+Apps
+యాప్‌లు
+
+Clear data
+డేటాను క్లియర్ చేయండి
+
+Rename app
+యాప్ పేరు మార్చండి
+
+Network
+నెట్‌వర్క్
+
+Network for apps
+యాప్‌ల కోసం నెట్‌వర్క్
+
+Block network
+నెట్‌వర్క్‌ను బ్లాక్ చేయండి
+
+Allow network
+నెట్‌వర్క్‌కు అనుమతించండి
+
+Blocked
+బ్లాక్ చేయబడింది
+
+Automatic
+ఆటోమేటిక్
+
+On
+ఆన్
+
+Off
+ఆఫ్
+
+Frames per second (FPS)
+సెకనుకు ఫ్రేమ్‌లు (FPS)
+
+Dynamic
+డైనమిక్
+
+Game mode
+గేమ్ మోడ్
+
+Processor
+ప్రాసెసర్
+
+Game graphics (OpenGL)
+గేమ్ గ్రాఫిక్స్ (OpenGL)
+
+Web pages
+వెబ్ పేజీలు
+
+Device
+పరికరం
+
+Language and time
+భాష మరియు సమయం
+
+Status bar
+స్టేటస్ బార్
+
+Show FPS
+FPS చూపించండి
+
+Back
+వెనుకకు
+
+Home
+హోమ్
+
+Window
+విండో
+
+Full screen
+పూర్తి స్క్రీన్
+
+Exit full screen
+పూర్తి స్క్రీన్ నుండి నిష్క్రమించండి
+
+Keyboard
+కీబోర్డ్
+
+Rotate
+తిప్పండి
+
+Connecting
+కనెక్ట్ అవుతోంది
+
+Install {0}?
+{0} ఇన్‌స్టాల్ చేయాలా?
+
+Update
+నవీకరించండి
+
+Save
+సేవ్ చేయండి
+
+File name
+ఫైల్ పేరు
+
+Version {0}, {1}
+వెర్షన్ {0}, {1}
+
+Language and region
+భాష మరియు ప్రాంతం
+
+Same as the computer
+కంప్యూటర్‌లాగే
+
+Choose a language
+భాషను ఎంచుకోండి
+
+Search languages
+భాషలను వెతకండి
+
+Time zone
+సమయ మండలం

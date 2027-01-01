@@ -1,0 +1,167 @@
+# Punjabi (pa)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+ਰੱਦ ਕਰੋ
+
+OK
+ਠੀਕ ਹੈ
+
+Done
+ਹੋ ਗਿਆ
+
+Close
+ਬੰਦ ਕਰੋ
+
+Open
+ਖੋਲ੍ਹੋ
+
+Allow
+ਇਜਾਜ਼ਤ ਦਿਓ
+
+Don't allow
+ਇਜਾਜ਼ਤ ਨਾ ਦਿਓ
+
+Install
+ਇੰਸਟਾਲ ਕਰੋ
+
+Installing
+ਇੰਸਟਾਲ ਹੋ ਰਿਹਾ ਹੈ
+
+Uninstall
+ਅਨਇੰਸਟਾਲ ਕਰੋ
+
+Delete
+ਮਿਟਾਓ
+
+Share
+ਸਾਂਝਾ ਕਰੋ
+
+Open with
+ਇਸ ਨਾਲ ਖੋਲ੍ਹੋ
+
+Settings
+ਸੈਟਿੰਗਾਂ
+
+Files
+ਫ਼ਾਈਲਾਂ
+
+Storage
+ਸਟੋਰੇਜ
+
+Apps
+ਐਪਾਂ
+
+Clear data
+ਡਾਟਾ ਸਾਫ਼ ਕਰੋ
+
+Rename app
+ਐਪ ਦਾ ਨਾਂ ਬਦਲੋ
+
+Network
+ਨੈੱਟਵਰਕ
+
+Network for apps
+ਐਪਾਂ ਲਈ ਨੈੱਟਵਰਕ
+
+Block network
+ਨੈੱਟਵਰਕ ਬਲਾਕ ਕਰੋ
+
+Allow network
+ਨੈੱਟਵਰਕ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ
+
+Blocked
+ਬਲਾਕ ਕੀਤਾ
+
+Automatic
+ਆਟੋਮੈਟਿਕ
+
+On
+ਚਾਲੂ
+
+Off
+ਬੰਦ
+
+Frames per second (FPS)
+ਪ੍ਰਤੀ ਸਕਿੰਟ ਫ੍ਰੇਮ (FPS)
+
+Dynamic
+ਡਾਇਨਾਮਿਕ
+
+Game mode
+ਗੇਮ ਮੋਡ
+
+Processor
+ਪ੍ਰੋਸੈਸਰ
+
+Game graphics (OpenGL)
+ਗੇਮ ਗ੍ਰਾਫਿਕਸ (OpenGL)
+
+Web pages
+ਵੈੱਬ ਪੰਨੇ
+
+Device
+ਡਿਵਾਈਸ
+
+Language and time
+ਭਾਸ਼ਾ ਅਤੇ ਸਮਾਂ
+
+Status bar
+ਸਟੇਟਸ ਬਾਰ
+
+Show FPS
+FPS ਦਿਖਾਓ
+
+Back
+ਪਿੱਛੇ
+
+Home
+ਹੋਮ
+
+Window
+ਵਿੰਡੋ
+
+Full screen
+ਪੂਰੀ ਸਕਰੀਨ
+
+Exit full screen
+ਪੂਰੀ ਸਕਰੀਨ ਤੋਂ ਬਾਹਰ ਨਿਕਲੋ
+
+Keyboard
+ਕੀਬੋਰਡ
+
+Rotate
+ਘੁਮਾਓ
+
+Connecting
+ਕਨੈਕਟ ਹੋ ਰਿਹਾ ਹੈ
+
+Install {0}?
+{0} ਇੰਸਟਾਲ ਕਰਨਾ ਹੈ?
+
+Update
+ਅੱਪਡੇਟ ਕਰੋ
+
+Save
+ਸੰਭਾਲੋ
+
+File name
+ਫ਼ਾਈਲ ਦਾ ਨਾਂ
+
+Version {0}, {1}
+ਵਰਜਨ {0}, {1}
+
+Language and region
+ਭਾਸ਼ਾ ਅਤੇ ਖੇਤਰ
+
+Same as the computer
+ਕੰਪਿਊਟਰ ਵਾਂਗ ਹੀ
+
+Choose a language
+ਭਾਸ਼ਾ ਚੁਣੋ
+
+Search languages
+ਭਾਸ਼ਾਵਾਂ ਖੋਜੋ
+
+Time zone
+ਸਮਾਂ ਖੇਤਰ

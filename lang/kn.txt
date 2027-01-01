@@ -1,0 +1,167 @@
+# Kannada (kn)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+ರದ್ದುಮಾಡಿ
+
+OK
+ಸರಿ
+
+Done
+ಮುಗಿಯಿತು
+
+Close
+ಮುಚ್ಚಿ
+
+Open
+ತೆರೆಯಿರಿ
+
+Allow
+ಅನುಮತಿಸಿ
+
+Don't allow
+ಅನುಮತಿಸಬೇಡಿ
+
+Install
+ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ
+
+Installing
+ಇನ್‌ಸ್ಟಾಲ್ ಆಗುತ್ತಿದೆ
+
+Uninstall
+ಅನ್‌ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ
+
+Delete
+ಅಳಿಸಿ
+
+Share
+ಹಂಚಿಕೊಳ್ಳಿ
+
+Open with
+ಇದರೊಂದಿಗೆ ತೆರೆಯಿರಿ
+
+Settings
+ಸೆಟ್ಟಿಂಗ್‌ಗಳು
+
+Files
+ಫೈಲ್‌ಗಳು
+
+Storage
+ಸಂಗ್ರಹಣೆ
+
+Apps
+ಆ್ಯಪ್‌ಗಳು
+
+Clear data
+ಡೇಟಾ ತೆರವುಗೊಳಿಸಿ
+
+Rename app
+ಆ್ಯಪ್ ಹೆಸರು ಬದಲಿಸಿ
+
+Network
+ನೆಟ್‌ವರ್ಕ್
+
+Network for apps
+ಆ್ಯಪ್‌ಗಳಿಗೆ ನೆಟ್‌ವರ್ಕ್
+
+Block network
+ನೆಟ್‌ವರ್ಕ್ ನಿರ್ಬಂಧಿಸಿ
+
+Allow network
+ನೆಟ್‌ವರ್ಕ್ ಅನುಮತಿಸಿ
+
+Blocked
+ನಿರ್ಬಂಧಿಸಲಾಗಿದೆ
+
+Automatic
+ಸ್ವಯಂಚಾಲಿತ
+
+On
+ಆನ್
+
+Off
+ಆಫ್
+
+Frames per second (FPS)
+ಸೆಕೆಂಡಿಗೆ ಫ್ರೇಮ್‌ಗಳು (FPS)
+
+Dynamic
+ಡೈನಾಮಿಕ್
+
+Game mode
+ಗೇಮ್ ಮೋಡ್
+
+Processor
+ಪ್ರೊಸೆಸರ್
+
+Game graphics (OpenGL)
+ಗೇಮ್ ಗ್ರಾಫಿಕ್ಸ್ (OpenGL)
+
+Web pages
+ವೆಬ್ ಪುಟಗಳು
+
+Device
+ಸಾಧನ
+
+Language and time
+ಭಾಷೆ ಮತ್ತು ಸಮಯ
+
+Status bar
+ಸ್ಥಿತಿ ಪಟ್ಟಿ
+
+Show FPS
+FPS ತೋರಿಸಿ
+
+Back
+ಹಿಂದೆ
+
+Home
+ಹೋಮ್
+
+Window
+ವಿಂಡೋ
+
+Full screen
+ಪೂರ್ಣ ಪರದೆ
+
+Exit full screen
+ಪೂರ್ಣ ಪರದೆಯಿಂದ ನಿರ್ಗಮಿಸಿ
+
+Keyboard
+ಕೀಬೋರ್ಡ್
+
+Rotate
+ತಿರುಗಿಸಿ
+
+Connecting
+ಸಂಪರ್ಕಿಸುತ್ತಿದೆ
+
+Install {0}?
+{0} ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಬೇಕೇ?
+
+Update
+ಅಪ್‌ಡೇಟ್ ಮಾಡಿ
+
+Save
+ಉಳಿಸಿ
+
+File name
+ಫೈಲ್ ಹೆಸರು
+
+Version {0}, {1}
+ಆವೃತ್ತಿ {0}, {1}
+
+Language and region
+ಭಾಷೆ ಮತ್ತು ಪ್ರದೇಶ
+
+Same as the computer
+ಕಂಪ್ಯೂಟರ್‌ನಂತೆಯೇ
+
+Choose a language
+ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ
+
+Search languages
+ಭಾಷೆಗಳನ್ನು ಹುಡುಕಿ
+
+Time zone
+ಸಮಯ ವಲಯ

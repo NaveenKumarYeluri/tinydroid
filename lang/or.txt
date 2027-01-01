@@ -1,0 +1,167 @@
+# Odia (or)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+ବାତିଲ୍ କରନ୍ତୁ
+
+OK
+ଠିକ୍ ଅଛି
+
+Done
+ସମାପ୍ତ
+
+Close
+ବନ୍ଦ କରନ୍ତୁ
+
+Open
+ଖୋଲନ୍ତୁ
+
+Allow
+ଅନୁମତି ଦିଅନ୍ତୁ
+
+Don't allow
+ଅନୁମତି ଦେବେ ନାହିଁ
+
+Install
+ସଂସ୍ଥାପନ କରନ୍ତୁ
+
+Installing
+ସଂସ୍ଥାପିତ ହେଉଛି
+
+Uninstall
+ଅଣସଂସ୍ଥାପନ କରନ୍ତୁ
+
+Delete
+ବିଲୋପ କରନ୍ତୁ
+
+Share
+ସେୟାର କରନ୍ତୁ
+
+Open with
+ଏହା ସହିତ ଖୋଲନ୍ତୁ
+
+Settings
+ସେଟିଂସ୍
+
+Files
+ଫାଇଲ୍
+
+Storage
+ଷ୍ଟୋରେଜ୍
+
+Apps
+ଆପ୍ସ
+
+Clear data
+ଡାଟା ସଫା କରନ୍ତୁ
+
+Rename app
+ଆପ୍ ନାମ ବଦଳାନ୍ତୁ
+
+Network
+ନେଟୱାର୍କ
+
+Network for apps
+ଆପ୍ସ ପାଇଁ ନେଟୱାର୍କ
+
+Block network
+ନେଟୱାର୍କ ବ୍ଲକ୍ କରନ୍ତୁ
+
+Allow network
+ନେଟୱାର୍କକୁ ଅନୁମତି ଦିଅନ୍ତୁ
+
+Blocked
+ବ୍ଲକ୍ ହୋଇଛି
+
+Automatic
+ସ୍ୱୟଂଚାଳିତ
+
+On
+ଚାଲୁ
+
+Off
+ବନ୍ଦ
+
+Frames per second (FPS)
+ପ୍ରତି ସେକେଣ୍ଡରେ ଫ୍ରେମ୍ (FPS)
+
+Dynamic
+ଡାଇନାମିକ୍
+
+Game mode
+ଗେମ୍ ମୋଡ୍
+
+Processor
+ପ୍ରୋସେସର୍
+
+Game graphics (OpenGL)
+ଗେମ୍ ଗ୍ରାଫିକ୍ସ (OpenGL)
+
+Web pages
+ୱେବ୍ ପୃଷ୍ଠା
+
+Device
+ଡିଭାଇସ୍
+
+Language and time
+ଭାଷା ଏବଂ ସମୟ
+
+Status bar
+ଷ୍ଟାଟସ୍ ବାର୍
+
+Show FPS
+FPS ଦେଖାନ୍ତୁ
+
+Back
+ପଛକୁ
+
+Home
+ହୋମ୍
+
+Window
+ୱିଣ୍ଡୋ
+
+Full screen
+ପୂର୍ଣ୍ଣ ସ୍କ୍ରିନ୍
+
+Exit full screen
+ପୂର୍ଣ୍ଣ ସ୍କ୍ରିନ୍ ରୁ ବାହାରନ୍ତୁ
+
+Keyboard
+କୀବୋର୍ଡ
+
+Rotate
+ଘୂରାନ୍ତୁ
+
+Connecting
+ସଂଯୋଗ ହେଉଛି
+
+Install {0}?
+{0} ସଂସ୍ଥାପନ କରିବେ କି?
+
+Update
+ଅପଡେଟ୍ କରନ୍ତୁ
+
+Save
+ସେଭ୍ କରନ୍ତୁ
+
+File name
+ଫାଇଲ୍ ନାମ
+
+Version {0}, {1}
+ସଂସ୍କରଣ {0}, {1}
+
+Language and region
+ଭାଷା ଏବଂ ଅଞ୍ଚଳ
+
+Same as the computer
+କମ୍ପ୍ୟୁଟର ପରି
+
+Choose a language
+ଭାଷା ବାଛନ୍ତୁ
+
+Search languages
+ଭାଷା ଖୋଜନ୍ତୁ
+
+Time zone
+ସମୟ ମଣ୍ଡଳ

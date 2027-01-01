@@ -1,0 +1,167 @@
+# Malayalam (ml)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+റദ്ദാക്കുക
+
+OK
+ശരി
+
+Done
+പൂർത്തിയായി
+
+Close
+അടയ്ക്കുക
+
+Open
+തുറക്കുക
+
+Allow
+അനുവദിക്കുക
+
+Don't allow
+അനുവദിക്കരുത്
+
+Install
+ഇൻസ്റ്റാൾ ചെയ്യുക
+
+Installing
+ഇൻസ്റ്റാൾ ചെയ്യുന്നു
+
+Uninstall
+അൺഇൻസ്റ്റാൾ ചെയ്യുക
+
+Delete
+ഇല്ലാതാക്കുക
+
+Share
+പങ്കിടുക
+
+Open with
+ഇതുകൊണ്ട് തുറക്കുക
+
+Settings
+ക്രമീകരണങ്ങൾ
+
+Files
+ഫയലുകൾ
+
+Storage
+സംഭരണം
+
+Apps
+ആപ്പുകൾ
+
+Clear data
+ഡാറ്റ മായ്ക്കുക
+
+Rename app
+ആപ്പിന്റെ പേര് മാറ്റുക
+
+Network
+നെറ്റ്‌വർക്ക്
+
+Network for apps
+ആപ്പുകൾക്കുള്ള നെറ്റ്‌വർക്ക്
+
+Block network
+നെറ്റ്‌വർക്ക് തടയുക
+
+Allow network
+നെറ്റ്‌വർക്ക് അനുവദിക്കുക
+
+Blocked
+തടഞ്ഞു
+
+Automatic
+സ്വയംചാലിതം
+
+On
+ഓൺ
+
+Off
+ഓഫ്
+
+Frames per second (FPS)
+സെക്കൻഡിലെ ഫ്രെയിമുകൾ (FPS)
+
+Dynamic
+ഡൈനാമിക്
+
+Game mode
+ഗെയിം മോഡ്
+
+Processor
+പ്രോസസർ
+
+Game graphics (OpenGL)
+ഗെയിം ഗ്രാഫിക്സ് (OpenGL)
+
+Web pages
+വെബ് പേജുകൾ
+
+Device
+ഉപകരണം
+
+Language and time
+ഭാഷയും സമയവും
+
+Status bar
+സ്റ്റാറ്റസ് ബാർ
+
+Show FPS
+FPS കാണിക്കുക
+
+Back
+പിന്നോട്ട്
+
+Home
+ഹോം
+
+Window
+ജാലകം
+
+Full screen
+പൂർണ്ണസ്ക്രീൻ
+
+Exit full screen
+പൂർണ്ണസ്ക്രീനിൽ നിന്ന് പുറത്തുകടക്കുക
+
+Keyboard
+കീബോർഡ്
+
+Rotate
+തിരിക്കുക
+
+Connecting
+കണക്റ്റ് ചെയ്യുന്നു
+
+Install {0}?
+{0} ഇൻസ്റ്റാൾ ചെയ്യണോ?
+
+Update
+അപ്ഡേറ്റ് ചെയ്യുക
+
+Save
+സേവ് ചെയ്യുക
+
+File name
+ഫയൽ നാമം
+
+Version {0}, {1}
+പതിപ്പ് {0}, {1}
+
+Language and region
+ഭാഷയും പ്രദേശവും
+
+Same as the computer
+കമ്പ്യൂട്ടറിന് സമാനം
+
+Choose a language
+ഭാഷ തിരഞ്ഞെടുക്കുക
+
+Search languages
+ഭാഷകൾ തിരയുക
+
+Time zone
+സമയ മേഖല

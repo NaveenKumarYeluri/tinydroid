@@ -1,0 +1,167 @@
+# Bengali (bn)
+# Core interface texts; texts that are not here are shown in English.
+
+Cancel
+বাতিল
+
+OK
+ঠিক আছে
+
+Done
+সম্পন্ন
+
+Close
+বন্ধ করুন
+
+Open
+খুলুন
+
+Allow
+অনুমতি দিন
+
+Don't allow
+অনুমতি দেবেন না
+
+Install
+ইনস্টল করুন
+
+Installing
+ইনস্টল করা হচ্ছে
+
+Uninstall
+আনইনস্টল করুন
+
+Delete
+মুছুন
+
+Share
+শেয়ার করুন
+
+Open with
+এর সাথে খুলুন
+
+Settings
+সেটিংস
+
+Files
+ফাইল
+
+Storage
+স্টোরেজ
+
+Apps
+অ্যাপ
+
+Clear data
+ডেটা মুছুন
+
+Rename app
+অ্যাপের নাম বদলান
+
+Network
+নেটওয়ার্ক
+
+Network for apps
+অ্যাপের জন্য নেটওয়ার্ক
+
+Block network
+নেটওয়ার্ক ব্লক করুন
+
+Allow network
+নেটওয়ার্কের অনুমতি দিন
+
+Blocked
+ব্লক করা হয়েছে
+
+Automatic
+স্বয়ংক্রিয়
+
+On
+চালু
+
+Off
+বন্ধ
+
+Frames per second (FPS)
+প্রতি সেকেন্ডে ফ্রেম (FPS)
+
+Dynamic
+গতিশীল
+
+Game mode
+গেম মোড
+
+Processor
+প্রসেসর
+
+Game graphics (OpenGL)
+গেম গ্রাফিক্স (OpenGL)
+
+Web pages
+ওয়েব পৃষ্ঠা
+
+Device
+ডিভাইস
+
+Language and time
+ভাষা ও সময়
+
+Status bar
+স্ট্যাটাস বার
+
+Show FPS
+FPS দেখান
+
+Back
+পিছনে
+
+Home
+হোম
+
+Window
+উইন্ডো
+
+Full screen
+পূর্ণ স্ক্রিন
+
+Exit full screen
+পূর্ণ স্ক্রিন থেকে বের হন
+
+Keyboard
+কীবোর্ড
+
+Rotate
+ঘুরান
+
+Connecting
+সংযোগ হচ্ছে
+
+Install {0}?
+{0} ইনস্টল করবেন?
+
+Update
+আপডেট
+
+Save
+সেভ করুন
+
+File name
+ফাইলের নাম
+
+Version {0}, {1}
+সংস্করণ {0}, {1}
+
+Language and region
+ভাষা ও অঞ্চল
+
+Same as the computer
+কম্পিউটারের মতোই
+
+Choose a language
+একটি ভাষা বেছে নিন
+
+Search languages
+ভাষা খুঁজুন
+
+Time zone
+সময় অঞ্চল
