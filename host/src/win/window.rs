@@ -451,7 +451,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let black = CreateSolidBrush(if t.big { 0 } else { DARK });
             // the bar first: the picture leaves it out
             if bar_top() < c.1 { draw_bar(dc); }
-            for r in [Rect { l: 0, t: 0, r: c.0, b: v.t }, Rect { l: 0, t: v.b, r: c.0, b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b }, Rect { l: v.r, t: v.t, r: c.0, b: v.b.min(bar_top()) }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
+            for r in [Rect { l: 0, t: 0, r: c.0, b: v.t }, Rect { l: 0, t: v.b, r: c.0, b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b.min(bar_top()) }, Rect { l: v.r, t: v.t, r: c.0, b: v.b.min(bar_top()) }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
             DeleteObject(black);
             // without the picture the device has to draw that part again
             let q = Rect { l: p.rc.l.max(v.l) - v.l, t: p.rc.t.max(v.t) - v.t, r: p.rc.r.min(v.r) - v.l, b: p.rc.b.min(v.b) - v.t };
@@ -525,6 +525,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (ctrl, alt, again) = (GetKeyState(0x11) < 0, GetKeyState(0x12) < 0, b >> 30 & 1 != 0);
             if a == 0x56 && ctrl && !alt { paste(); return 0; }
             // what is for the window and not for the device
+            if a == 0x1b && t.big && !again { toggle(); return 0; }
             if a == 0x52 && ctrl && !alt { if !again { t.asks.push(Ask::Turn); } t.mute = true; return 0; }
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }

@@ -162,11 +162,11 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 
 | Key | |
 |---|---|
-| F11, Alt+Enter | full screen; the buttons appear when the mouse touches the lower edge |
+| F11, Alt+Enter | full screen; Esc leaves full screen, and the buttons appear when the mouse touches the lower edge |
 | Ctrl+R | turn the device |
 | F10 | show the frame rate |
 | Ctrl+V | paste text |
-| Esc, right mouse button | Back |
+| Esc, right mouse button | leave full screen first, otherwise Back |
 | Wheel | scroll |
 
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
