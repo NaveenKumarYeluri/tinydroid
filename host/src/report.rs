@@ -101,3 +101,84 @@ pub fn privacy(data: &str) {
     println!("  Shared storage: {} in {} files", human(sb), sf);
     println!("  App data: {} in {} files", human(db + ub), df + uf);
 }
+
+fn jstr(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"), '\n' => o.push_str("\\n"), '\r' => o.push_str("\\r"), '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn app_rows(data: &str) -> Vec<(String, String, String)> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    for dir in [format!("{data}/data/system/apps"), format!("{data}/system/etc/apps")] {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("txt") { continue; }
+            let key = p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            if !seen.insert(key) { continue; }
+            let s = std::fs::read_to_string(&p).unwrap_or_default();
+            let mut l = s.lines();
+            let _head = l.next();
+            let (Some(pkg), Some(label)) = (l.next(), l.next()) else { continue };
+            let _main = l.next();
+            let ver = l.next().unwrap_or("");
+            if pkg.is_empty() { continue; }
+            rows.push((pkg.to_string(), label.to_string(), ver.to_string()));
+        }
+    }
+    rows.sort();
+    rows
+}
+
+pub fn privacy_json(data: &str) {
+    let prefs = crate::disk::text(format!("{data}/data/system/prefs")).unwrap_or_default();
+    let mut blocked: Vec<String> = prefs.lines().filter_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        let pkg = k.strip_prefix("netblock.")?;
+        (v == "1" && !pkg.is_empty()).then(|| pkg.to_string())
+    }).collect();
+    blocked.sort();
+    blocked.dedup();
+    let rows = app_rows(data);
+    let netlog = crate::disk::text(format!("{data}/data/system/netlog")).unwrap_or_default();
+    let attempts: Vec<&str> = netlog.lines().filter(|l| !l.trim().is_empty()).collect();
+    let (sb, sf) = tree(&Path::new(data).join("storage/emulated/0"));
+    let (db, df) = tree(&Path::new(data).join("data/user/0"));
+    let (ub, uf) = tree(&Path::new(data).join("data/user_de/0"));
+    let mut o = String::new();
+    o.push('{');
+    o.push_str(&format!("\"version\":{},\"telemetry\":false,\"data_folder\":{},", jstr(env!("CARGO_PKG_VERSION")), jstr(data)));
+    o.push_str("\"apps\":[");
+    for (i, (pkg, label, ver)) in rows.iter().enumerate() {
+        if i > 0 { o.push(','); }
+        let mut bytes = 0u64;
+        let mut files = 0u64;
+        for base in ["data/user/0", "data/user_de/0", "data/data", "storage/emulated/0/Android/data"] {
+            let (b, f) = tree(&Path::new(data).join(base).join(pkg));
+            bytes += b; files += f;
+        }
+        o.push_str(&format!("{{\"package\":{},\"label\":{},\"version\":{},\"blocked\":{},\"bytes\":{},\"files\":{}}}",
+            jstr(pkg), jstr(label), jstr(ver), blocked.iter().any(|b| b == pkg), bytes, files));
+    }
+    o.push_str("],\"blocked\":[");
+    for (i, p) in blocked.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(&jstr(p)); }
+    o.push_str("],\"network_attempts\":[");
+    for (i, l) in attempts.iter().enumerate() {
+        if i > 0 { o.push(','); }
+        let mut p = l.split('\t');
+        let (pkg, kind, what) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
+        o.push_str(&format!("{{\"package\":{},\"kind\":{},\"target\":{}}}", jstr(pkg), jstr(kind), jstr(what)));
+    }
+    o.push_str(&format!("],\"shared_storage\":{{\"bytes\":{},\"files\":{}}},\"app_data\":{{\"bytes\":{},\"files\":{}}}}}", sb, sf, db + ub, df + uf));
+    println!("{o}");
+}

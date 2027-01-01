@@ -107,6 +107,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--version`, `-V` | print the version, the original authors and the license |
 | `--list-apps` | list the apps known in the data folder: package, name, version |
 | `--privacy-report` | print what is kept locally about apps, network blocking and disk use; nothing is sent |
+| `--privacy-report-json` | the same report as JSON |
 | `--backup FILE`, `--restore FILE` | save the data folder to a zip (also `--export`), or unpack such a backup into it (also `--import`); close Tinydroid first |
 | `--export-app PACKAGE FILE`, `--import-app FILE` | save or restore one app with its APK, metadata and data folders |
 | `--install-app FILE` | copy an APK into the device's app folder; it appears on the home screen |
