@@ -4,7 +4,7 @@
 The page of --serve answers only to loopback names, refuses malformed requests and frames, and does not
 let a dropped file leave the folders it belongs in. A malformed command line is a message, not a crash.
 """
-import base64, hashlib, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, zipfile
+import base64, hashlib, json, os, random, shutil, signal, socket, struct, subprocess, sys, tempfile, time, zipfile
 
 BIN, SYS = (os.path.abspath(x) for x in sys.argv[1:3])
 ok = failed = 0
@@ -477,6 +477,16 @@ def main():
         check('--privacy-report mentions apps, blocking and local data',
               r.returncode == 0 and 'com.example.demo' in r.stdout and '[network blocked]' in r.stdout
               and '1.0 KB' in r.stdout and 'sends no telemetry' in r.stdout and 'com.example.demo: dns example.org' in r.stdout, f'{r.returncode} {r.stdout[:240]!r}')
+        r = subprocess.run([BIN, '--privacy-report-json', '--data', os.path.join(mini, 'data'), '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=15)
+        try:
+            j = json.loads(r.stdout)
+            jok = (r.returncode == 0 and j.get('telemetry') is False and len(j.get('apps', [])) == 1
+                   and j['apps'][0]['package'] == 'com.example.demo' and j['apps'][0]['blocked'] is True
+                   and j['network_attempts'][0]['target'] == 'example.org')
+        except Exception as e:
+            jok = False
+        check('--privacy-report-json prints the same report as JSON', jok, f'{r.returncode} {r.stdout[:200]!r}')
         # backup and restore
         src = os.path.join(mini, 'data')
         arc = os.path.join(mini, 'backup.zip')
@@ -559,6 +569,25 @@ def main():
                 check('--restore refuses to write through a symlink',
                       r.returncode != 0 and not os.path.exists(os.path.join(outside, 'escaped.txt')),
                       f'{r.returncode} {r.stderr[:160]!r}')
+            # random damage to an archive must not crash the restore command
+            rng = random.Random(42)
+            base = open(arc, 'rb').read()
+            crashed = False
+            for k in range(20):
+                mut = bytearray(base)
+                if k % 2 == 0 and mut:
+                    for _ in range(rng.randint(1, 8)):
+                        mut[rng.randrange(len(mut))] ^= 1 << rng.randrange(8)
+                else:
+                    mut = mut[:rng.randrange(len(mut) + 1)]
+                path = os.path.join(mini, f'fuzz{k}.zip')
+                open(path, 'wb').write(mut)
+                r = subprocess.run([BIN, '--restore', path, '--data', os.path.join(mini, f'fuzz{k}'), '--sys', os.path.join(mini, 'nosys')],
+                                   capture_output=True, text=True, timeout=30)
+                if r.returncode < 0 or 'panicked' in r.stderr or 'RUST_BACKTRACE' in r.stderr:
+                    crashed = True
+                    break
+            check('damaged random archives do not crash --restore', not crashed, f'iteration {k}')
         # per-app export and import
         one = os.path.join(mini, 'one.zip')
         r = subprocess.run([BIN, '--export-app', 'com.example.demo', one, '--data', src, '--sys', os.path.join(mini, 'nosys')],
