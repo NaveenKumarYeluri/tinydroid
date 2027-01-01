@@ -10,6 +10,9 @@ const DESCR: u32 = 0x0807_4b50;
 const END: u32 = 0x0605_4b50;
 const FLAGS: u16 = 0x08 | 0x800; // data descriptor, UTF-8 names
 const MAX32: u64 = 0xffff_ffff;
+/// Files up to this size may be deflated; larger ones are stored as they are.
+const PACK_MAX: u64 = 32 << 20;
+const UNPACK_MAX: u64 = 256 << 20;
 
 fn r16(b: &[u8], at: usize) -> Option<u16> { b.get(at..at + 2).map(|x| u16::from_le_bytes([x[0], x[1]])) }
 fn r32(b: &[u8], at: usize) -> Option<u32> { b.get(at..at + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]])) }
@@ -85,16 +88,32 @@ fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> R
         if nb.len() > u16::MAX as usize { return Err(format!("{name}: name is too long for a zip")); }
         if offset > MAX32 { return Err("the backup is too large for this zip format (4 GiB at most)".into()); }
         let lho = offset as u32;
+        let mut method = 0u16;
+        let mut crc = 0u32;
+        let mut size = 0u64;
+        let mut body: Option<Vec<u8>> = None;
+        if !dir {
+            let len = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+            if len <= PACK_MAX {
+                let d = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                crc = crc32(0, &d);
+                size = d.len() as u64;
+                let packed = tinydroid_core::inflate::deflate(&d);
+                if packed.len() < d.len() { method = 8; body = Some(packed); } else { body = Some(d); }
+            }
+        }
         // local file header, sizes and checksum follow in a data descriptor
         w32(&mut w, LOCAL).map_err(ioe)?; w16(&mut w, 20).map_err(ioe)?; w16(&mut w, FLAGS).map_err(ioe)?;
-        w16(&mut w, 0).map_err(ioe)?; w16(&mut w, time).map_err(ioe)?; w16(&mut w, date).map_err(ioe)?;
+        w16(&mut w, method).map_err(ioe)?; w16(&mut w, time).map_err(ioe)?; w16(&mut w, date).map_err(ioe)?;
         w32(&mut w, 0).map_err(ioe)?; w32(&mut w, 0).map_err(ioe)?; w32(&mut w, 0).map_err(ioe)?;
         w16(&mut w, nb.len() as u16).map_err(ioe)?; w16(&mut w, 0).map_err(ioe)?;
         w.write_all(nb).map_err(ioe)?;
         offset += 30 + nb.len() as u64;
-        let mut crc = 0u32;
-        let mut size = 0u64;
-        if !dir {
+        let mut used = 0u64;
+        if let Some(b) = &body {
+            w.write_all(b).map_err(ioe)?;
+            used = b.len() as u64;
+        } else if !dir {
             let mut src = File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let mut buf = [0u8; 65536];
             loop {
@@ -103,15 +122,17 @@ fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> R
                 crc = crc32(crc, &buf[..n]);
                 w.write_all(&buf[..n]).map_err(ioe)?;
                 size += n as u64;
+                used += n as u64;
                 if size > MAX32 { return Err(format!("{}: larger than 4 GiB", path.display())); }
-                offset += n as u64;
             }
         }
-        w32(&mut w, DESCR).map_err(ioe)?; w32(&mut w, crc).map_err(ioe)?; w32(&mut w, size as u32).map_err(ioe)?; w32(&mut w, size as u32).map_err(ioe)?;
+        if used > MAX32 || size > MAX32 { return Err(format!("{}: larger than 4 GiB", path.display())); }
+        offset += used;
+        w32(&mut w, DESCR).map_err(ioe)?; w32(&mut w, crc).map_err(ioe)?; w32(&mut w, used as u32).map_err(ioe)?; w32(&mut w, size as u32).map_err(ioe)?;
         offset += 16;
         p32(&mut central, CENTRAL); p16(&mut central, 0x0314); p16(&mut central, 20); p16(&mut central, FLAGS);
-        p16(&mut central, 0); p16(&mut central, time); p16(&mut central, date);
-        p32(&mut central, crc); p32(&mut central, size as u32); p32(&mut central, size as u32);
+        p16(&mut central, method); p16(&mut central, time); p16(&mut central, date);
+        p32(&mut central, crc); p32(&mut central, used as u32); p32(&mut central, size as u32);
         p16(&mut central, nb.len() as u16); p16(&mut central, 0); p16(&mut central, 0); p16(&mut central, 0); p16(&mut central, 0);
         p32(&mut central, if dir { (0o040755u32 << 16) | 0x10 } else { 0o100644u32 << 16 });
         p32(&mut central, lho); central.extend_from_slice(nb);
@@ -289,7 +310,9 @@ pub fn restore(data: &str, input: &str) -> Result<(), String> {
         pos = end.checked_add(elen).and_then(|x| x.checked_add(clen)).ok_or_else(|| format!("{input}: damaged central directory"))?;
         if pos > cd.len() { return Err(format!("{input}: damaged central directory")); }
         if flags & 1 != 0 { return Err(format!("{name}: encrypted entries are not supported")); }
-        if method != 0 || csize != usize_ { return Err(format!("{name}: only stored entries are supported")); }
+        if method == 0 && csize != usize_ { return Err(format!("{name}: stored entry has mismatched sizes")); }
+        if method == 8 && usize_ as u64 > UNPACK_MAX { return Err(format!("{name}: compressed entry is too large")); }
+        if method != 0 && method != 8 { return Err(format!("{name}: unsupported compression method {method}")); }
         if !seen.insert(name.clone()) { return Err(format!("{name}: is listed twice")); }
         let dir = name.ends_with('/');
         let clean = if dir { &name[..name.len() - 1] } else { &name[..] };
@@ -324,16 +347,29 @@ pub fn restore(data: &str, input: &str) -> Result<(), String> {
         tmp.set_file_name(tn);
         let mut dst = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         f.seek(SeekFrom::Start(data_off)).map_err(ioe)?;
-        let mut left = csize as usize;
-        let mut buf = vec![0u8; 65536];
         let mut c = 0u32;
         let mut got = 0u64;
-        while left > 0 {
-            let k = left.min(buf.len());
-            f.read_exact(&mut buf[..k]).map_err(|e| format!("{name}: {e}"))?;
-            c = crc32(c, &buf[..k]);
-            dst.write_all(&buf[..k]).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            left -= k; got += k as u64;
+        if method == 0 {
+            let mut left = csize as usize;
+            let mut buf = vec![0u8; 65536];
+            while left > 0 {
+                let k = left.min(buf.len());
+                f.read_exact(&mut buf[..k]).map_err(|e| format!("{name}: {e}"))?;
+                c = crc32(c, &buf[..k]);
+                dst.write_all(&buf[..k]).map_err(|e| format!("{}: {e}", tmp.display()))?;
+                left -= k; got += k as u64;
+            }
+        } else {
+            if csize as u64 > 64 << 20 { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: compressed entry is too large")); }
+            let mut comp = vec![0u8; csize as usize];
+            if let Err(e) = f.read_exact(&mut comp) { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: {e}")); }
+            let out = match tinydroid_core::inflate::whole(&comp, usize_ as usize) {
+                Some(v) if v.len() == usize_ as usize => v,
+                _ => { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: cannot unpack")); }
+            };
+            c = crc32(0, &out);
+            got = out.len() as u64;
+            dst.write_all(&out).map_err(|e| format!("{}: {e}", tmp.display()))?;
         }
         dst.flush().map_err(|e| format!("{}: {e}", tmp.display()))?;
         drop(dst);

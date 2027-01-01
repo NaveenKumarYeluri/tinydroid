@@ -186,6 +186,8 @@ pub fn inflate(src: &[u8], mut give: impl FnMut(&[u8], usize) -> bool) -> Option
     Some(all)
 }
 /// All of it. None if it is damaged or has more than `most` bytes
+/// Pack bytes as a raw deflate stream, for zip entries and the like.
+pub fn deflate(data: &[u8]) -> Vec<u8> { miniz_oxide::deflate::compress_to_vec(data, 6) }
 pub fn whole(src: &[u8], most: usize) -> Option<Vec<u8>> {
     let mut v = Vec::new();
     v.try_reserve_exact(most.min(src.len().saturating_mul(1032))).ok()?;

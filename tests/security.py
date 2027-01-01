@@ -469,7 +469,7 @@ def main():
         with open(os.path.join(mini, 'data', 'data', 'system', 'netlog'), 'w', encoding='utf-8') as f:
             f.write('com.example.demo\tdns\texample.org\n')
         os.makedirs(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo'))
-        payload = b'RESTORE-CONTENT-' * 64
+        payload = b''.join(hashlib.sha256(str(i).encode()).digest() for i in range(32))
         with open(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo', 'save.bin'), 'wb') as f:
             f.write(payload)
         r = subprocess.run([BIN, '--privacy-report', '--data', os.path.join(mini, 'data'), '--sys', os.path.join(mini, 'nosys')],
@@ -525,10 +525,22 @@ def main():
             check('--restore rejects a truncated archive', r.returncode != 0, f'{r.returncode} {r.stderr[:160]!r}')
             deflated = os.path.join(mini, 'deflated.zip')
             with zipfile.ZipFile(deflated, 'w', compression=zipfile.ZIP_DEFLATED) as z:
-                z.writestr('a.txt', b'hello')
-            r = subprocess.run([BIN, '--restore', deflated, '--data', os.path.join(mini, 'deflated'), '--sys', os.path.join(mini, 'nosys')],
+                z.writestr('a.txt', b'hello compressed')
+            ddir = os.path.join(mini, 'deflated')
+            r = subprocess.run([BIN, '--restore', deflated, '--data', ddir, '--sys', os.path.join(mini, 'nosys')],
                                capture_output=True, text=True, timeout=30)
-            check('--restore rejects an entry that is not stored', r.returncode != 0, f'{r.returncode} {r.stderr[:160]!r}')
+            check('--restore accepts a deflated entry',
+                  r.returncode == 0 and open(os.path.join(ddir, 'a.txt'), 'rb').read() == b'hello compressed',
+                  f'{r.returncode} {r.stderr[:160]!r}')
+            bzipped = os.path.join(mini, 'bzipped.zip')
+            try:
+                with zipfile.ZipFile(bzipped, 'w', compression=zipfile.ZIP_BZIP2) as z:
+                    z.writestr('a.txt', b'hello')
+                r = subprocess.run([BIN, '--restore', bzipped, '--data', os.path.join(mini, 'bzipped'), '--sys', os.path.join(mini, 'nosys')],
+                                   capture_output=True, text=True, timeout=30)
+                check('--restore rejects an unsupported compression method', r.returncode != 0, f'{r.returncode} {r.stderr[:160]!r}')
+            except NotImplementedError:
+                pass
             # a link inside the way of a restored file is not followed
             links = os.path.join(mini, 'links')
             outside = os.path.join(mini, 'outside')

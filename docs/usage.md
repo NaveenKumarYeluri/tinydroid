@@ -220,7 +220,7 @@ These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUT
 
 The log is `storage\tinydroid.log` on Windows; on Linux it is printed. It can contain names of apps and addresses of web pages, so read it before you pass it on.
 
-To keep or move apps and their data, close Tinydroid and run `tinydroid --backup backup.zip` (or `--data FOLDER --backup backup.zip`). `tinydroid --restore backup.zip` unpacks it into the data folder again. One app can be saved with `tinydroid --export-app PACKAGE app.zip` and restored with `tinydroid --import-app app.zip`. Backups are ordinary zip files with stored entries; they contain the same files as the data folder, so keep them private.
+To keep or move apps and their data, close Tinydroid and run `tinydroid --backup backup.zip` (or `--data FOLDER --backup backup.zip`). `tinydroid --restore backup.zip` unpacks it into the data folder again. One app can be saved with `tinydroid --export-app PACKAGE app.zip` and restored with `tinydroid --import-app app.zip`. Backups are ordinary zip files: small files are compressed, larger ones are stored as they are. They contain the same files as the data folder, so keep them private.
 
 On Windows, `Check.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. It needs `tinydroid-v<version>-check.zip` from [Releases](https://github.com/NaveenKumarYeluri/tinydroid/releases), unpacked into the folder of the program. The result is in `storage\check.txt` and contains no personal data.
 
