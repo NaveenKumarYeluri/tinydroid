@@ -444,7 +444,11 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     // (a program, or another app of the same device, comes later than that)
     if o.age == 0. && !o.program { old::adopt(&o.data); }
     // language, time zone and clock are those of this computer, unless somebody has chosen others for the device or just for this time
-    o.cfg.here(os::languages(), os::zone(), os::hours(), &disk::text(format!("{}/data/system/prefs", o.data)).unwrap_or_default());
+    let prefs = disk::text(format!("{}/data/system/prefs", o.data)).unwrap_or_default();
+    o.cfg.here(os::languages(), os::zone(), os::hours(), &prefs);
+    if let Some(v) = prefs.lines().find_map(|l| l.strip_prefix("net=")) {
+        if v == "1" { o.cfg.net = true; } else if v == "0" { o.cfg.net = false; }
+    }
     if let Some(l) = &o.speaks { o.cfg.locale = l.clone(); }
     // the settings of the device can say so, too
     if chosen(&o.data, "safe=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
@@ -589,7 +593,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             link::turn(&mut m, &o.data);
             one::look(&mut m);
             for e in m.events() {
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("url http") => { w.borrow_mut().tell(capped_url(&s)); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("url http") => { w.borrow_mut().tell(capped_url(&s)); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "network" => { become_(&guest, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() { become_("", "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); }
@@ -1017,6 +1021,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Drawn(_) => { w::drawn(); fell(&mut m, None); if let Some(c) = died.take() { tinydroid_core::fw::sysui::toast(&mut m.vm, &format!("{c} {}", details()), 8000); } }
                 Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); }
                 Event::Other(s) if s.starts_with("mute ") => os::MUTE.store(s.ends_with('1') as u32, std::sync::atomic::Ordering::Relaxed),
+                Event::Other(s) if s == "network" => go(&guest, &mut m, &mut adb),
                 Event::Other(s) if s == "pick" => w::pick(None),
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
                 Event::Other(s) if s.starts_with("full ") => w::full(s.ends_with('1')),

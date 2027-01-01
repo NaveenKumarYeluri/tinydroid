@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import tinydroid.Apps;
 import tinydroid.Browse;
 import tinydroid.Prefs;
 
@@ -66,6 +67,15 @@ public class Settings extends Activity {
         t = text(tr("The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        section(l, tr("Network"));
+        row(l, tr("Network for apps"), tr("Let apps use the computer's network. Applies from the next app you open."), false, Prefs::net, () -> Prefs.net(!Prefs.net()));
+        for (Apps.App a : Apps.list()) if (Prefs.netBlocked(a.pkg)) {
+            row(l, a.label, tr("Blocked"), false, () -> true, () -> {
+                Prefs.netBlocked(a.pkg, false);
+                Toast.makeText(this, tr("The network is allowed for {0} again", a.label), 0).show();
+                recreate();
+            });
+        }
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Place")));
         section(l, tr("Status bar"));

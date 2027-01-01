@@ -98,6 +98,15 @@ Data {0} dihapus
 Rename app
 Ganti nama aplikasi
 
+Network
+Jaringan
+
+Network for apps
+Jaringan untuk aplikasi
+
+Let apps use the computer's network. Applies from the next app you open.
+Izinkan aplikasi memakai jaringan komputer. Berlaku saat aplikasi berikutnya dibuka.
+
 Block network
 Blokir jaringan
 

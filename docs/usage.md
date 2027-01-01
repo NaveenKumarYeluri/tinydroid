@@ -56,7 +56,7 @@ There is no window on Linux. The screen is a page that only this computer can op
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
-Apps have no network unless you say `--net`. One app can also be blocked on its own: long-press it on the home screen and choose "Block network". A blocked app sees a phone without a network, and the computer refuses its connections and name lookups.
+By default apps have no network unless you say `--net` or turn on "Network for apps" in Settings. One app can also be blocked on its own: long-press it on the home screen and choose "Block network", or allow it again from Settings. A blocked app sees a phone without a network, and the computer refuses its connections and name lookups.
 
 ## Browser
 

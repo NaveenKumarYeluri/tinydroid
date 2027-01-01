@@ -44,6 +44,12 @@ public final class Prefs {
     /** Does everything go to the disk at once, as on a phone? If not, caches stay in memory. The host reads it when the next app starts. */
     public static boolean safe() { return get("safe", "0").equals("1"); }
     public static void safe(boolean on) { put("safe", on ? "1" : "0"); }
+    /** The network choice in Settings: "1" or "0", or "" to use the command line. */
+    public static boolean net() {
+        String v = get("net", "");
+        return v.isEmpty() ? android.os.SystemProperties.getBoolean("tinydroid.net", true) : v.equals("1");
+    }
+    public static void net(boolean on) { put("net", on ? "1" : "0"); Sys.host("network"); }
     /** Is this app blocked from the network? Kept in the prefs file, read when the app starts. */
     public static boolean netBlocked(String pkg) { return get("netblock." + pkg, "0").equals("1"); }
     public static void netBlocked(String pkg, boolean on) { put("netblock." + pkg, on ? "1" : null); }
