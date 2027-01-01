@@ -10,6 +10,7 @@ run block
 ok "a blocked app reports no network" "grep -q 'NetBlock: online=false' $T/log"
 ok "a blocked app cannot resolve a name" "grep -q 'NetBlock: dns=' $T/log && ! grep -q 'NetBlock: dns=ok' $T/log"
 ok "a blocked app cannot connect out" "grep -q 'NetBlock: socket=' $T/log && ! grep -q 'NetBlock: socket=connected' $T/log && ! grep -q 'Connection refused' $T/log"
+ok "blocked attempts are noted locally" "grep -q 'id.tinydroid.netblock.*dns.*example.com' $T/block/data/system/netlog && grep -q 'id.tinydroid.netblock.*connect.*10.0.2.2:1' $T/block/data/system/netlog"
 run open
 ok "an unblocked app still reports the network" "grep -q 'NetBlock: online=true' $T/log"
 ok "an unblocked app reaches the socket call" "grep -q 'NetBlock: socket=ConnectException' $T/log"

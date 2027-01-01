@@ -459,6 +459,8 @@ def main():
               r.returncode == 0 and 'com.example.demo\tDemo App\t1.2' in r.stdout, f'{r.returncode} {r.stdout[:160]!r}')
         with open(os.path.join(mini, 'data', 'data', 'system', 'prefs'), 'w', encoding='utf-8') as f:
             f.write('netblock.com.example.demo=1\n')
+        with open(os.path.join(mini, 'data', 'data', 'system', 'netlog'), 'w', encoding='utf-8') as f:
+            f.write('com.example.demo\tdns\texample.org\n')
         os.makedirs(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo'))
         payload = b'RESTORE-CONTENT-' * 64
         with open(os.path.join(mini, 'data', 'data', 'user', '0', 'com.example.demo', 'save.bin'), 'wb') as f:
@@ -467,7 +469,7 @@ def main():
                            capture_output=True, text=True, timeout=15)
         check('--privacy-report mentions apps, blocking and local data',
               r.returncode == 0 and 'com.example.demo' in r.stdout and '[network blocked]' in r.stdout
-              and '1.0 KB' in r.stdout and 'sends no telemetry' in r.stdout, f'{r.returncode} {r.stdout[:240]!r}')
+              and '1.0 KB' in r.stdout and 'sends no telemetry' in r.stdout and 'com.example.demo: dns example.org' in r.stdout, f'{r.returncode} {r.stdout[:240]!r}')
         # backup and restore
         src = os.path.join(mini, 'data')
         arc = os.path.join(mini, 'backup.zip')

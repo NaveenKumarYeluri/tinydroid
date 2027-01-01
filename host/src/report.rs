@@ -80,6 +80,19 @@ pub fn privacy(data: &str) {
     println!("  The global network is controlled by --net on Linux and by the window button on Windows.");
     if blocked.is_empty() { println!("  No app is blocked individually."); }
     else { println!("  Blocked individually: {}", blocked.join(", ")); }
+    let netlog = crate::disk::text(format!("{data}/data/system/netlog")).unwrap_or_default();
+    let attempts: Vec<&str> = netlog.lines().filter(|l| !l.trim().is_empty()).collect();
+    println!();
+    println!("Recent blocked network attempts (kept only on this computer):");
+    if attempts.is_empty() { println!("  (none)"); }
+    else {
+        let start = attempts.len().saturating_sub(20);
+        for l in &attempts[start..] {
+            let mut p = l.split('\t');
+            let (pkg, kind, what) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
+            println!("  {pkg}: {kind} {what}");
+        }
+    }
     let (sb, sf) = tree(&Path::new(data).join("storage/emulated/0"));
     let (db, df) = tree(&Path::new(data).join("data/user/0"));
     let (ub, uf) = tree(&Path::new(data).join("data/user_de/0"));

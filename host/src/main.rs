@@ -50,7 +50,7 @@ use tinydroid_core::tr;
 /// Where the picture goes
 #[derive(Clone)]
 enum View { Nowhere, Page(std::rc::Rc<std::cell::RefCell<serve::Serve>>, (i32, i32)), #[cfg(windows)] Window }
-struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts }
+struct H { data: String, pkg: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts }
 /// The test app has said that it is done.
 static SUITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What the device plays, on its way to the window
@@ -102,11 +102,11 @@ impl Host for H {
     fn shown(&self) -> (u64, u64) { os::shown() }
     fn written(&self) -> (u64, u64) { (os::written(), disk::ram()) }
     fn launch(&mut self, p: &tinydroid_core::vm::Program) -> Result<Box<dyn tinydroid_core::vm::Prog>, i32> { prog::start(p) }
-    fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> { self.net.resolve(h) }
+    fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> { let r = self.net.resolve(h); if r.is_err() && (!self.net.on || self.net.blocked) { netlog(&self.data, &self.pkg, "dns", h); } r }
     fn servers(&mut self) -> String { self.net.servers() }
     fn net_socket(&mut self, _f: i32, ty: i32) -> Result<i32, i32> { self.net.socket(ty) }
-    fn net_connect(&mut self, h: i32, ip: &[u8], port: u16) -> Result<(), i32> { self.net.connect(h, ip, port) }
-    fn net_send(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> { self.net.send(h, b, to) }
+    fn net_connect(&mut self, h: i32, ip: &[u8], port: u16) -> Result<(), i32> { let r = self.net.connect(h, ip, port); if r.is_err() && (!self.net.on || self.net.blocked) { netlog(&self.data, &self.pkg, "connect", &format!("{}:{port}", ip_text(ip))); } r }
+    fn net_send(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> { let r = self.net.send(h, b, to); if r.is_err() && (!self.net.on || self.net.blocked) { if let Some((ip, port)) = to { netlog(&self.data, &self.pkg, "send", &format!("{}:{port}", ip_text(ip))); } } r }
     fn net_recv(&mut self, h: i32, b: &mut [u8], peek: bool) -> Result<(usize, Option<(Vec<u8>, u16)>), i32> { self.net.recv(h, b, peek) }
     fn net_avail(&mut self, h: i32) -> usize { self.net.avail(h) }
     fn net_udp(&mut self, h: i32) -> bool { self.net.udp(h) }
@@ -119,7 +119,7 @@ impl Host for H {
     fn net_close(&mut self, h: i32) { self.net.close(h) }
     fn net_quiet(&mut self) -> u64 { self.net.quiet() }
     fn net_count(&mut self) -> [u64; 4] { self.net.count }
-    fn net_app(&mut self, _pkg: &str, blocked: bool) { self.net.set_blocked(blocked); }
+    fn net_app(&mut self, pkg: &str, blocked: bool) { self.pkg = pkg.to_string(); self.net.set_blocked(blocked); }
     fn vault(&mut self, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> { vault::keep(&self.data, name, put) }
     fn build(&self) -> Option<u64> { vault::program() }
     #[cfg(target_arch = "x86_64")]
@@ -184,6 +184,20 @@ fn list_apps(data: &str, sys: &str) {
     rows.sort();
     for (pkg, label, ver) in rows { println!("{pkg}\t{label}\t{ver}"); }
 }
+/// Record one refused network attempt, in a bounded local file for the privacy report.
+fn netlog(data: &str, pkg: &str, kind: &str, what: &str) {
+    fn clean(s: &str) -> String { s.chars().filter(|c| !c.is_control() && *c != '\t').take(200).collect() }
+    let pkg = clean(if pkg.is_empty() { "(system)" } else { pkg });
+    let what = clean(what);
+    let dir = format!("{data}/data/system");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = format!("{dir}/netlog");
+    let mut lines: Vec<String> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(String::from).collect();
+    lines.push(format!("{pkg}\t{kind}\t{what}"));
+    if lines.len() > 400 { let cut = lines.len() - 400; lines.drain(..cut); }
+    let _ = std::fs::write(&path, lines.join("\n") + "\n");
+}
+fn ip_text(ip: &[u8]) -> String { if ip.len() == 4 { format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]) } else { ip.iter().map(|b| format!("{b:02x}")).collect() } }
 /// An address from an app is passed to the page in a bounded form, at most 2048 bytes and on a character boundary.
 fn capped_url(s: &str) -> &str {
     const MAX: usize = 2048;
@@ -463,7 +477,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     });
     if o.program {
         return prog::be(|lent| {
-            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
+            let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
             let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
             if !o.share.is_empty() { let _ = fs.share(&o.share); }
             for x in lent.chunks(2) { fs.bind(&x[0], &x[1]); }
@@ -491,7 +505,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
     let page = page.map(|mut w| { w.data = o.data.clone(); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     let view = match &page { Some(w) => View::Page(w.clone(), (o.cfg.w, o.cfg.h)), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
-    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
+    let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
     let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
     if !o.share.is_empty() { if let Err(e) = fs.share(&o.share) { eprintln!("--share: {e}"); } }
     let mut guest = String::new();
