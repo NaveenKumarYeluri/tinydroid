@@ -1,0 +1,22 @@
+﻿# Builds the packages from main and attaches them to the workflow run for testing before a release.
+# Start it by hand: Actions, preview, Run workflow. No release or tag is created.
+name: preview
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+      - run: bash tools/dev/setup.sh -y
+      - run: bash tools/release.sh out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tinydroid-preview
+          path: out/*
+          if-no-files-found: error
