@@ -1,5 +1,4 @@
 TINYDROID FOR WINDOWS
-(Bahasa Indonesia: lihat bagian kedua.)
 
 Requires 64-bit Windows 10 (1803) or newer.
 
@@ -12,14 +11,22 @@ Getting started
 F-Droid (https://f-droid.org) is a store for open-source apps that works here.
 Google Play is not included.
 
+Home screen
+- Type in the field above the apps to search by name or package.
+- Long-press an app to rename it, add it to favourites, clear its data,
+  block its network, or uninstall it.
+- Settings has a Network switch for all apps and a list of blocked apps.
+- Refused network attempts are kept locally and shown by --privacy-report.
+
 Updating
-Put the new program into this folder and start it. Apps and their data are
-kept. The old program can be deleted then.
+Put the new tinydroid.exe into this folder and start it. Apps and their data
+are kept. The old program can be deleted then. The ZIP is the complete package;
+the standalone EXE only updates a folder that already has image beside it.
 
 Controls
   Mouse, wheel         finger, scrolling
-  Right button, Esc    Back
-  F11                  full screen
+  Right button, Esc    Back (Esc leaves full screen first)
+  F11, Alt+Enter       full screen
   Ctrl+R               turn the device
   F10                  show the frame rate
   Ctrl+V               paste
@@ -31,10 +38,16 @@ Only this computer can connect. "tinydroid.exe --no-adb" turns it off, and
 "tinydroid.exe --console" opens a shell without adb. A computer runs one
 Tinydroid at a time.
 
-Files
+Files and backups
 Everything is in the folder "storage" next to the program, or in
 %LOCALAPPDATA%\Tinydroid if this folder cannot be written to. To uninstall,
-delete the folder.
+delete the folder. Close Tinydroid before backups:
+  tinydroid.exe --backup backup.zip
+  tinydroid.exe --restore backup.zip
+  tinydroid.exe --export-app PACKAGE app.zip
+  tinydroid.exe --import-app app.zip
+  tinydroid.exe --privacy-report
+  tinydroid.exe --help
 
 If something goes wrong
 - The log is storage\tinydroid.log. It can contain names of apps and addresses
@@ -47,70 +60,10 @@ If something goes wrong
   "tinydroid.exe --no-pack".
 
 All options: tinydroid.exe --help
-More: https://github.com/zhinea/tinydroid
-Free for personal use. Business use needs a paid license: fadla@biome.id
+More: https://github.com/NaveenKumarYeluri/tinydroid
+Free for personal and other noncommercial use under the PolyForm Noncommercial
+License 1.0.0. Commercial use is not part of this project.
 Licences: LICENSE.txt, NOTICE.txt and image\NOTICE.txt
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and
 has no connection with Google.
-
-
-------------------------------------------------------------------------------
-
-TINYDROID UNTUK WINDOWS
-
-Memerlukan Windows 10 (1803) atau yang lebih baru, 64-bit.
-
-Memulai
-1. Ekstrak seluruh isi ZIP ke satu folder. Jangan dijalankan dari dalam ZIP.
-2. Jalankan tinydroid.exe. Kalau Windows menampilkan "Windows melindungi PC
-   Anda", pilih "Info selengkapnya", lalu "Tetap jalankan": program ini tidak
-   ditandatangani.
-3. Seret aplikasi ke jendela: .apk, .xapk, .apks, .apkm, atau .zip berisi APK.
-   Pustaka native di dalamnya harus untuk arm64-v8a.
-F-Droid (https://f-droid.org) adalah toko aplikasi sumber terbuka yang bisa
-dipakai di sini. Google Play tidak disertakan.
-
-Memperbarui
-Taruh program yang baru di folder ini, lalu jalankan. Aplikasi dan datanya
-tetap ada. Setelah itu program yang lama boleh dihapus.
-
-Kendali
-  Tetikus, roda        jari, menggulir
-  Tombol kanan, Esc    Kembali
-  F11                  layar penuh
-  Ctrl+R               memutar perangkat
-  F10                  menampilkan laju gambar (FPS)
-  Ctrl+V               menempel
-Game menerima tombol panah, WASD, Spasi, dan Enter.
-
-Untuk pengembang
-  adb connect localhost:5555
-Hanya komputer ini yang bisa tersambung. "tinydroid.exe --no-adb"
-mematikannya, dan "tinydroid.exe --console" membuka shell tanpa adb. Satu
-komputer hanya menjalankan satu Tinydroid.
-
-Berkas
-Semuanya ada di folder "storage" di sebelah program, atau di
-%LOCALAPPDATA%\Tinydroid kalau folder ini tidak bisa ditulisi. Untuk mencopot
-Tinydroid, hapus foldernya.
-
-Kalau ada masalah
-- Catatannya ada di storage\tinydroid.log. Isinya bisa memuat nama aplikasi dan
-  alamat halaman web.
-- Check.cmd mencoba semua bagian di komputer ini dalam kira-kira dua menit
-  dan menulis storage\check.txt. Tidak ada data pribadi di dalamnya. Untuk itu
-  perlu tinydroid-v...-check.zip dari halaman unduhan, diekstrak ke folder ini.
-- Kalau gambar game salah, biarkan prosesor yang menggambar OpenGL (di
-  Setelan).
-- Kalau aplikasi berhenti sendiri, coba "tinydroid.exe --no-jit" atau
-  "tinydroid.exe --no-pack".
-
-Semua opsi: tinydroid.exe --help
-Selengkapnya: https://github.com/zhinea/tinydroid
-Gratis untuk pemakaian pribadi. Pemakaian bisnis perlu lisensi berbayar:
-fadla@biome.id
-Lisensi: LICENSE.txt, NOTICE.txt, dan image\NOTICE.txt
-
-Android adalah merek dagang Google LLC. Tinydroid adalah proyek independen dan
-tidak berhubungan dengan Google.
