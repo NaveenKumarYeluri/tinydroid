@@ -249,6 +249,19 @@ def main():
         r = request(port, f'GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n')
         check('the server lives after an oversized head', status_of(r) == 200)
 
+        # random malformed requests are cut off without taking the server down
+        rng = random.Random(7)
+        for _ in range(25):
+            try:
+                s = socket.create_connection(('127.0.0.1', port), timeout=2)
+                s.settimeout(0.2)
+                s.sendall(bytes(rng.randrange(256) for _ in range(rng.randrange(1, 400))))
+                s.close()
+            except OSError:
+                pass
+        r = request(port, f'GET / HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n')
+        check('the server lives after random malformed requests', status_of(r) == 200)
+
         # it listens on loopback only
         try:
             ip = socket.gethostbyname(socket.gethostname())
