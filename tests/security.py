@@ -583,6 +583,29 @@ def main():
         r = subprocess.run([BIN, '--export-app', 'no.such.app', one, '--data', src, '--sys', os.path.join(mini, 'nosys')],
                            capture_output=True, text=True, timeout=30)
         check('--export-app refuses an unknown package', r.returncode != 0, f'{r.returncode}')
+        # CLI app management
+        inp = os.path.join(mini, 'sample.apk')
+        open(inp, 'wb').write(b'PK-sample')
+        r = subprocess.run([BIN, '--install-app', inp, '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--install-app copies an APK into the app folder',
+              r.returncode == 0 and os.path.isfile(os.path.join(src, 'data', 'app', 'sample.apk')),
+              f'{r.returncode} {r.stderr[:160]!r}')
+        badfile = os.path.join(mini, 'sample.txt')
+        open(badfile, 'wb').write(b'not an apk')
+        r = subprocess.run([BIN, '--install-app', badfile, '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--install-app refuses a file that is not an APK', r.returncode != 0, f'{r.returncode}')
+        r = subprocess.run([BIN, '--open-app', 'no.such.app', '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--open-app refuses an unknown package', r.returncode == 2, f'{r.returncode} {r.stderr[:160]!r}')
+        r = subprocess.run([BIN, '--remove-app', 'com.example.demo', '--data', src, '--sys', os.path.join(mini, 'nosys')],
+                           capture_output=True, text=True, timeout=30)
+        check('--remove-app deletes the app, metadata and data',
+              r.returncode == 0 and not os.path.exists(os.path.join(src, 'data', 'app', 'com.example.demo.apk'))
+              and not os.path.exists(os.path.join(src, 'data', 'system', 'apps', 'data-app-com.example.demo.apk.txt'))
+              and not os.path.exists(os.path.join(src, 'data', 'user', '0', 'com.example.demo')),
+              f'{r.returncode} {r.stderr[:160]!r}')
     finally:
         shutil.rmtree(mini, ignore_errors=True)
 

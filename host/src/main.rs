@@ -14,6 +14,7 @@ mod parts;
 mod prog;
 mod report;
 mod backup;
+mod apps;
 mod adb;
 mod big;
 mod cold;
@@ -246,6 +247,8 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --backup FILE    save the data folder to a zip file (stored, uncompressed); --export is the same
   --restore FILE   unpack a backup that --backup made into the data folder; --import is the same
   --export-app PKG FILE  save one app (APK, metadata and data) to a zip; --import-app FILE restores it
+  --install-app FILE  copy an APK into the data folder; --remove-app PKG deletes an app and its data
+  --open-app PKG   start an installed app, for example with --serve or --script
   --screenshot FILE  without a window: wait for the screen and save it there as PNG
   --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
@@ -270,7 +273,7 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, backup: Option<String>, restore: Option<String>, export_app: Option<(String, String)>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, backup: Option<String>, restore: Option<String>, export_app: Option<(String, String)>, install_app: Option<String>, remove_app: Option<String>, open_app: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 /// A bad option is a message, not a crash.
@@ -285,7 +288,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, backup: None, restore: None, export_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, backup: None, restore: None, export_app: None, install_app: None, remove_app: None, open_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -361,6 +364,9 @@ fn main() {
             "--privacy-report" => { o.report = true; i -= 1; }
             "--backup" | "--export" => { if v.is_empty() { bad_opt("--backup", &v); } o.backup = Some(v); }
             "--restore" | "--import" | "--import-app" => { if v.is_empty() { bad_opt("--restore", &v); } o.restore = Some(v); }
+            "--install-app" => { if v.is_empty() { bad_opt("--install-app", &v); } o.install_app = Some(v); }
+            "--remove-app" => { if v.is_empty() { bad_opt("--remove-app", &v); } o.remove_app = Some(v); }
+            "--open-app" => { if v.is_empty() { bad_opt("--open-app", &v); } o.open_app = Some(v); }
             "--export-app" => {
                 let file = a.get(i).cloned().unwrap_or_default();
                 if v.is_empty() || file.is_empty() { bad_opt("--export-app", &v); }
@@ -383,6 +389,9 @@ fn main() {
     if let Some(f) = &o.backup { if let Err(e) = backup::save(&o.data, f) { eprintln!("--backup: {e}"); std::process::exit(1); } return; }
     if let Some(f) = &o.restore { if let Err(e) = backup::restore(&o.data, f) { eprintln!("--restore: {e}"); std::process::exit(1); } return; }
     if let Some((pkg, f)) = &o.export_app { if let Err(e) = backup::save_app(&o.data, pkg, f) { eprintln!("--export-app: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.install_app { if let Err(e) = apps::install(&o.data, f) { eprintln!("--install-app: {e}"); std::process::exit(1); } return; }
+    if let Some(pkg) = &o.remove_app { if let Err(e) = apps::remove(&o.data, pkg) { eprintln!("--remove-app: {e}"); std::process::exit(1); } return; }
+    if let Some(pkg) = &o.open_app { match apps::open_guest(&o.data, pkg) { Ok(g) => o.open = Some(g), Err(e) => { eprintln!("--open-app: {e}"); std::process::exit(2); } } }
     if let Some(f) = &o.shot { o.script = format!("wait 3000; shot {f}"); }
     let headless = a.iter().any(|x| x == "--script" || x == "--screenshot");
     #[cfg(windows)]
