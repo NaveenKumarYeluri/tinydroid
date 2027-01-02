@@ -111,6 +111,10 @@ pub struct Watch {
     cookie: Cell<u32>,
     /// what is done now is done by the shell, and maybe in the name of an app (`run-as`)
     pub shell: Cell<bool>,
+    /// what is done now is done by trusted framework code (`tinydroid.*`, `Files::slurp`, `home`)
+    pub trusted_io: Cell<bool>,
+    /// what is done now is done by Rust core itself (e.g. device seed)
+    pub core_io: Cell<bool>,
     pub user: RefCell<Option<String>>,
     /// the app that runs
     pub who: RefCell<String>,
@@ -124,11 +128,23 @@ pub struct Watch {
     due: Cell<u64>,
 }
 impl Watch {
-    /// Is this path closed to whoever asks? The app that runs is alone in its process and has what a phone would let it have. The shell is the user of that name:
-    /// what apps keep, and what the system keeps, belongs to others. `list`: what is in this folder; `write`: something is to change
+    /// Is this path closed to whoever asks? Apps may not read or modify control files in `/data/system/`.
+    /// The shell is the user of that name: what apps keep, and what the system keeps, belongs to others. `list`: what is in this folder; `write`: something is to change
     pub fn barred(&self, p: &str, list: bool, write: bool) -> bool {
-        if !self.shell.get() || !p.contains("data") { return false; }
+        if !p.contains("data") && !p.contains("DATA") && !p.contains("Data") { return false; }
         let p = canon(p);
+        let low = p.to_ascii_lowercase();
+        if !self.shell.get() {
+            if !within(&low, "/data/system") { return false; }
+            for name in ["/data/system/netlog", "/data/system/links"] {
+                if low == name || low.starts_with(&format!("{name}.")) { return true; }
+            }
+            if low == "/data/system/seed" && !self.core_io.get() { return true; }
+            if !self.trusted_io.get() && (low == "/data/system/prefs" || low == "/data/system/prefs.new" || within(&low, "/data/system/grants")) {
+                return true;
+            }
+            return false;
+        }
         if !within(&p, "/data") { return false; }
         let user = self.user.borrow();
         if let Some(a) = &*user { if within(&p, &format!("/data/data/{a}")) || within(&p, &format!("/data/user_de/0/{a}")) { return false; } }
@@ -140,7 +156,7 @@ impl Watch {
     }
 }
 impl Default for Watch {
-    fn default() -> Watch { Watch { ears: Default::default(), on: Cell::new(false), rang: Cell::new(false), cookie: Cell::new(0), shell: Cell::new(false), user: Default::default(), who: Default::default(), eager: Cell::new(false), ring: Cell::new(u64::MAX), seen: RefCell::new(Seen { list: vec![], at: BTreeMap::new(), saved: 0, wrote: 0, signed: false, lost: true }), held: Default::default(), now: Cell::new(0), due: Cell::new(u64::MAX) } }
+    fn default() -> Watch { Watch { ears: Default::default(), on: Cell::new(false), rang: Cell::new(false), cookie: Cell::new(0), shell: Cell::new(false), trusted_io: Cell::new(false), core_io: Cell::new(false), user: Default::default(), who: Default::default(), eager: Cell::new(false), ring: Cell::new(u64::MAX), seen: RefCell::new(Seen { list: vec![], at: BTreeMap::new(), saved: 0, wrote: 0, signed: false, lost: true }), held: Default::default(), now: Cell::new(0), due: Cell::new(u64::MAX) } }
 }
 const SHARED: &str = "/storage/emulated/0/";
 /// Does the media store want to know of it? What lies in the folders of single apps is nobody else's business.
@@ -404,8 +420,23 @@ mod tests {
     #[test]
     fn what_a_shell_sees() {
         let w = Watch::default();
-        // the app that runs is not asked
+        // untrusted apps cannot touch system control files; trusted framework I/O may reach prefs and grants only
+        assert!(w.barred("/data/system/prefs", false, true));
+        assert!(w.barred("/data/system/grants/a.b", false, true));
+        assert!(w.barred("/data/system/netlog", false, false));
+        assert!(w.barred("/data/system/links", false, true));
+        assert!(w.barred("/data/system/seed", false, false));
+        assert!(w.barred("/DATA/SYSTEM/PREFS", false, true));
+        w.trusted_io.set(true);
         assert!(!w.barred("/data/system/prefs", false, true));
+        assert!(!w.barred("/data/system/grants/a.b", false, true));
+        assert!(w.barred("/data/system/netlog", false, false));
+        assert!(w.barred("/data/system/links", false, true));
+        assert!(w.barred("/data/system/seed", false, false));
+        w.trusted_io.set(false);
+        w.core_io.set(true);
+        assert!(!w.barred("/data/system/seed", false, false));
+        w.core_io.set(false);
         w.shell.set(true);
         let look = |p: &str| !w.barred(p, false, false);
         for p in ["/system/etc/fonts.xml", "/sdcard/a", "/data", "/data/data", "/data/local/tmp", "/data/local/tmp/a", "/data/app/x.apk", "/database"] { assert!(look(p), "{p}"); }

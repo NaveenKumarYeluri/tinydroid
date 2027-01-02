@@ -324,12 +324,22 @@ pub fn keep_prop(vm: &mut Vm, k: &str, v: &str) {
 /// A number for something, always the same on this device and of no use on any other. 64 hex digits
 fn id(vm: &mut Vm, what: &str) -> String {
     const SEED: &str = "/data/system/seed";
-    let s = match vm.ext.files.slurp(SEED) { Some(s) if s.len() == 32 => s, _ => {
+    let was = vm.ext.files.watch.core_io.replace(true);
+    let read_seed = |vm: &mut Vm| -> Option<Vec<u8>> {
+        let h = vm.ext.files.fs.open(SEED, 0, 0).ok()?;
+        let mut b = vec![0u8; 32];
+        let k = vm.ext.files.fs.read(h, 0, &mut b).unwrap_or(0);
+        vm.ext.files.fs.close(h);
+        b.truncate(k);
+        Some(b)
+    };
+    let s = match read_seed(vm) { Some(s) if s.len() == 32 => s, _ => {
         let mut s = vec![0u8; 32];
         vm.host.random(&mut s);
-        if let Ok(f) = vm.ext.files.open(SEED, 0o1101, 0o600) { let _ = vm.ext.files.write(f, &s, None); let _ = vm.ext.files.close(f); }
+        if let Ok(h) = vm.ext.files.fs.open(SEED, 0o1101, 0o600) { let _ = vm.ext.files.fs.write(h, 0, &s); vm.ext.files.fs.close(h); }
         s
     } };
+    vm.ext.files.watch.core_io.set(was);
     let mut h = crate::crypto::Hash::new(crate::crypto::SHA256);
     h.update(&s);
     h.update(what.as_bytes());
@@ -548,7 +558,15 @@ pub fn register(n: &mut Nats) {
     n.n("native_get_boolean(Ljava/lang/String;Z)Z", |vm, a| { let k = vm.str_get(a.r(0)); Ok(match prop(vm, &k).as_deref() { Some("1" | "y" | "yes" | "on" | "true") => 1, Some("0" | "n" | "no" | "off" | "false") => 0, _ => a.u(1) as u64 }) });
     n.n("native_find", |_, _| Ok(0));
     n.n("native_get(J)Ljava/lang/String;", |vm, _| Ok(vm.str_new("") as u64));
-    n.n("native_set", |vm, a| { let (k, v) = (vm.str_get(a.r(0)), if a.r(1) == 0 { String::new() } else { vm.str_get(a.r(1)) }); set_prop(vm, &k, &v); Ok(0) });
+    n.n("native_set", |vm, a| {
+        let (k, v) = (vm.str_get(a.r(0)), if a.r(1) == 0 { String::new() } else { vm.str_get(a.r(1)) });
+        let t = vm.t();
+        let fw = vm.ext.fw.pkg == "id.tinydroid.home" || vm.frames(t).iter().all(|f| vm.cls(vm.mth(f.0).class).loader() == 0);
+        let allowed = fw || ["debug.", "log.", "persist.log.", "persist.debug."].iter().any(|p| k.starts_with(p));
+        if allowed { set_prop(vm, &k, &v); }
+        else { vm.log(5, "tinydroid", &format!("denied property write to {k} from app")); }
+        Ok(0)
+    });
     n.n("native_add_change_callback", |_, _| Ok(0));
     n.n("native_report_sysprop_change", |_, _| Ok(0));
     n.class("Landroid/os/GraphicsEnvironment;");

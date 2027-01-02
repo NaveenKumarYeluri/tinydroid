@@ -1231,6 +1231,12 @@ impl Files {
     }
     /// Readable whole file (configuration, small things).
     pub fn slurp(&mut self, p: &str) -> Option<Vec<u8>> {
+        let was = self.watch.trusted_io.replace(true);
+        let r = self.slurp_inner(p);
+        self.watch.trusted_io.set(was);
+        r
+    }
+    fn slurp_inner(&mut self, p: &str) -> Option<Vec<u8>> {
         let way = self.fs.way(p, true).ok()?;
         let p = way.as_deref().unwrap_or(p);
         if let Some(b) = self.synth.get(p) { return Some(b.to_vec()); }

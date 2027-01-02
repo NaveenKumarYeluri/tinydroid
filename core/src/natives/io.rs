@@ -260,6 +260,20 @@ pub fn resolve(vm: &mut Vm, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         Some(i) => { let d = now - l[i].1; if d < most { return Err(EAGAIN); } l.swap_remove(i); r }
     }
 }
+/// True when the immediate caller outside standard Java I/O wrappers is trusted framework code or the home screen.
+fn trusted_caller(vm: &Vm) -> bool {
+    if vm.ext.fw.pkg == "id.tinydroid.home" { return true; }
+    let t = vm.t();
+    for f in vm.frames(t) {
+        let c = vm.cls(vm.mth(f.0).class);
+        let d = c.desc();
+        if d.starts_with(b"Ljava/io/") || d.starts_with(b"Ljava/nio/") || d.starts_with(b"Llibcore/io/") || d.starts_with(b"Lsun/") || d.starts_with(b"Ljava/lang/") || d.starts_with(b"Landroid/os/SystemProperties") {
+            continue;
+        }
+        return c.loader() == 0;
+    }
+    true
+}
 pub fn register(n: &mut Nats) {
     n.class("Landroid/system/OsConstants;");
     n.n("initConstants", |vm, _| {
@@ -271,7 +285,10 @@ pub fn register(n: &mut Nats) {
     n.n("open", |vm, a| {
         let p = path(vm, a.r(1))?;
         vm.ext.files.patient = Some(vm.t().id);
-        let r = crate::a64::proc::open_path(vm, &p, a.i(2), a.u(3)); let fd = sys!(vm, "open", r);
+        let was = vm.ext.files.watch.trusted_io.replace(trusted_caller(vm));
+        let r = crate::a64::proc::open_path(vm, &p, a.i(2), a.u(3));
+        vm.ext.files.watch.trusted_io.set(was);
+        let fd = sys!(vm, "open", r);
         Ok(new_fd(vm, fd) as u64)
     });
     n.n("close", |vm, a| {
@@ -336,9 +353,9 @@ pub fn register(n: &mut Nats) {
     n.n("chmod", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "chmod", crate::a64::proc::chmod(vm, &p, a.u(2))); Ok(0) });
     n.n("fchmod", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "fchmod", crate::a64::proc::fchmod(vm, fd, a.u(2))); Ok(0) });
     n.n("mkdir", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "mkdir", vm.ext.files.fs.mkdir(&p)); Ok(0) });
-    n.n("remove", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "remove", vm.ext.files.fs.remove(&p, None)); Ok(0) });
-    n.n("unlink", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "unlink", vm.ext.files.fs.remove(&p, Some(false))); Ok(0) });
-    n.n("rename", |vm, a| { let p = path(vm, a.r(1))?; let q = path(vm, a.r(2))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "rename", vm.ext.files.fs.rename(&p, &q)); Ok(0) });
+    n.n("remove", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); let was = vm.ext.files.watch.trusted_io.replace(trusted_caller(vm)); let r = vm.ext.files.fs.remove(&p, None); vm.ext.files.watch.trusted_io.set(was); sys!(vm, "remove", r); Ok(0) });
+    n.n("unlink", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); let was = vm.ext.files.watch.trusted_io.replace(trusted_caller(vm)); let r = vm.ext.files.fs.remove(&p, Some(false)); vm.ext.files.watch.trusted_io.set(was); sys!(vm, "unlink", r); Ok(0) });
+    n.n("rename", |vm, a| { let p = path(vm, a.r(1))?; let q = path(vm, a.r(2))?; let t = vm.t().id; vm.ext.files.fs.patience(t); let was = vm.ext.files.watch.trusted_io.replace(trusted_caller(vm)); let r = vm.ext.files.fs.rename(&p, &q); vm.ext.files.watch.trusted_io.set(was); sys!(vm, "rename", r); Ok(0) });
     n.n("readlink", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "readlink", match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }); Ok(vm.str_new(&s) as u64) });
     n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&p); Ok(vm.str_new(&s) as u64) });
     for s in ["chown", "lchown", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
