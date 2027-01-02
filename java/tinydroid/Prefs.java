@@ -56,6 +56,17 @@ public final class Prefs {
     /** Is this app blocked from the network? Kept in the prefs file, read when the app starts. */
     public static boolean netBlocked(String pkg) { return get("netblock." + pkg, "0").equals("1"); }
     public static void netBlocked(String pkg, boolean on) { put("netblock." + pkg, on ? "1" : null); }
+    /** Comma-separated domain deny/allow rules for an app (or "*" for all apps). */
+    public static String netDeny(String pkg) { return get("netdeny." + pkg, ""); }
+    public static void netDeny(String pkg, String domains) { put("netdeny." + pkg, domains == null || domains.isEmpty() ? null : domains); }
+    public static String netAllow(String pkg) { return get("netallow." + pkg, ""); }
+    public static void netAllow(String pkg, String domains) { put("netallow." + pkg, domains == null || domains.isEmpty() ? null : domains); }
+    /** Opt-in routing for user-installed Google Play Services / compatible store packages (off by default). */
+    public static boolean gms() {
+        String s = android.os.SystemProperties.get("tinydroid.gms", "");
+        return s.isEmpty() ? get("gms", "0").equals("1") : s.equals("1") || s.equals("true");
+    }
+    public static void gms(boolean on) { android.os.SystemProperties.set("tinydroid.gms", ""); put("gms", on ? "1" : null); }
     /** May native code that computes use several processors at the same time? The host reads it when the next app starts. */
     public static boolean many() { return !get("cores", "").equals("1"); }
     public static void many(boolean on) { put("cores", on ? null : "1"); }

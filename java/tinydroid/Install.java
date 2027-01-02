@@ -26,6 +26,7 @@ public final class Install extends Activity {
     }
     /** A page of the Play Store: its address for a browser, or null if this is something else. What is meant for that app and nobody else finds nobody, as on every device without it. */
     static Uri play(Intent i) {
+        if (Prefs.gms() && Apps.find("com.android.vending") != null) return null;
         Uri u = i.getData();
         if (u == null || i.getComponent() != null || i.getPackage() != null) return null;
         String s = u.getScheme();

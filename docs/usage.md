@@ -110,6 +110,12 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--privacy-report-json` | the same report as JSON |
 | `--backup FILE`, `--restore FILE` | save the data folder to a zip (also `--export`), or unpack such a backup into it (also `--import`); close Tinydroid first |
 | `--export-app PACKAGE FILE`, `--import-app FILE` | save or restore one app with its APK, metadata and data folders |
+| `--password PASS` | encrypt or decrypt backups with AES-256-GCM (or set `TINYDROID_BACKUP_PASSWORD`) |
+| `--verify-apk FILE` | verify an APK's v2/v3 content integrity digest and print signer SHA-256 fingerprint |
+| `--block-net PACKAGE`, `--unblock-net PACKAGE` | block or allow network access for one app |
+| `--block-domain PACKAGE DOMAIN`, `--allow-domain PACKAGE DOMAIN`, `--unblock-domain PACKAGE DOMAIN` | manage per-app (or global `*`) domain deny/allow rules |
+| `--net-rules`, `--logs [N]` | list network/domain rules, or print recent blocked network attempts |
+| `--allow-gms` | opt in to routing `market://` and Play Store links to a user-installed store APK (off by default; does not bundle Google Play Services or spoof certification) |
 | `--install-app FILE` | copy an APK into the device's app folder; it appears on the home screen |
 | `--remove-app PACKAGE` | remove an installed app and its data |
 | `--open-app PACKAGE` | start an installed app, for example with `--serve` or `--script` |
@@ -212,7 +218,7 @@ To run the tests of an app on many devices at the same time, use the official em
 
 These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUTING.md#what-is-not-accepted) says what that means for changes.
 
-**No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. Many apps get along with that. Those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
+**No bundled Google services.** Google Play Services and the Play Store belong to Google and are not included, and Tinydroid does not spoof Play Integrity, SafetyNet, or device certification. By default, a link to the Play Store shows a page offering F-Droid or your browser. If you install a compatible store or provider yourself (for example, microG or your own store APK), `--allow-gms` (or `gms=1` in prefs) lets `market://` and Play Store links route to it instead. Apps that require Google Play Integrity or a certified phone will still refuse to run.
 
 **No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. Our own home screen and settings are open to it as well. This holds for `adb`, for scripts, and for other apps. Pictures of the screen are not covered: `screencap` takes one of any app, as the button of your keyboard does. And what comes in through the window, or through the page of `--serve`, counts as a person; a program that moves the mouse cannot be told from one. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
 
