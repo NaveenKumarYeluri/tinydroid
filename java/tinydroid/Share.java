@@ -32,9 +32,21 @@ public final class Share extends Activity {
     /** Several activities take this: somebody has to say which. */
     static Intent which(Intent i, String type) { return sheet(i).putExtra(WHICH, true).putExtra("type", type); }
     private static final String WHICH = "tinydroid.which";
+    private CheckBox always;
+    static String openKey(Intent i, String type) {
+        String a = i.getAction() == null ? "" : i.getAction();
+        String s = i.getScheme() == null ? "" : i.getScheme();
+        String t = type != null && !type.isEmpty() ? type : i.getType() == null ? "" : i.getType();
+        return (a + "|" + s + "|" + t).replaceAll("[^A-Za-z0-9._/+-]", "_");
+    }
     private void those(String type) {
         PackageManager pm = getPackageManager();
         List<ResolveInfo> l = Pm.get().activities(what, type, 0x10000);
+        always = new CheckBox(this);
+        always.setText(tr("Always use selected app"));
+        always.setTextColor(Browse.INK);
+        always.setPadding(dp(18), dp(2), dp(24), dp(8));
+        sheet.addView(always);
         for (ResolveInfo r : l) {
             if (r.priority != l.get(0).priority) break;
             CharSequence n = r.loadLabel(pm), app = r.activityInfo.applicationInfo.loadLabel(pm);
@@ -42,8 +54,10 @@ public final class Share extends Activity {
             android.graphics.drawable.Drawable d = r.loadIcon(pm);
             d.setBounds(0, 0, dp(40), dp(40)); d.draw(new Canvas(b));
             row(n.toString(), n.toString().contentEquals(app) ? null : app.toString(), b, null, () -> {
+                ComponentName cn = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+                if (always != null && always.isChecked()) Prefs.defaultOpen(openKey(what, type), cn.flattenToString());
                 // whoever has asked gets the answer of the one that was chosen
-                Intent i = new Intent(what).setComponent(new ComponentName(r.activityInfo.packageName, r.activityInfo.name)).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP);
+                Intent i = new Intent(what).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT | Intent.FLAG_ACTIVITY_PREVIOUS_IS_TOP);
                 try { startActivity(i); } catch (RuntimeException e) { android.util.Log.w("tinydroid", "which: " + e); }
                 finish();
             });

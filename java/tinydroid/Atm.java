@@ -408,7 +408,16 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (i.getComponent() != null && i.getComponent().getClassName().equals("tinydroid.Share") && !i.hasExtra(Intent.EXTRA_INTENT)) return start(Share.sheet(new Intent(i).setComponent(null)), null, to, req, who, wish);
         if (i.hasCategory(Intent.CATEGORY_HOME) && i.getComponent() == null && !Pm.get().home()) { leave("home"); return 0; }
         ResolveInfo r = Pm.get().someone(i, type, 0x10000);
-        if (r != null && r.activityInfo.name.equals(Pm.WHICH)) return start(Share.which(i, type), null, to, req, who, wish);
+        if (r != null && r.activityInfo.name.equals(Pm.WHICH)) {
+            String saved = Prefs.defaultOpen(Share.openKey(i, type));
+            ComponentName def = saved.isEmpty() ? null : ComponentName.unflattenFromString(saved);
+            if (def != null) {
+                for (ResolveInfo c : Pm.get().activities(i, type, 0x10000)) {
+                    if (def.getPackageName().equals(c.activityInfo.packageName) && def.getClassName().equals(c.activityInfo.name)) { r = c; break; }
+                }
+            }
+            if (r.activityInfo.name.equals(Pm.WHICH)) return start(Share.which(i, type), null, to, req, who, wish);
+        }
         if (r == null && i.getComponent() != null) r = Pm.get().someone(i, type, 0);
         if (r != null && (r.activityInfo.name.equals(Pm.WEB) || r.activityInfo.name.equals(Pm.PAGE))) r = null;
         if (r == null || !r.activityInfo.packageName.equals(Pm.get().app.packageName)) {
