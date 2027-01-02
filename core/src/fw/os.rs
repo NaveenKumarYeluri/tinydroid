@@ -561,7 +561,11 @@ pub fn register(n: &mut Nats) {
     n.n("native_set", |vm, a| {
         let (k, v) = (vm.str_get(a.r(0)), if a.r(1) == 0 { String::new() } else { vm.str_get(a.r(1)) });
         let t = vm.t();
-        let fw = vm.ext.fw.pkg == "id.tinydroid.home" || vm.frames(t).iter().all(|f| vm.cls(vm.mth(f.0).class).loader() == 0);
+        let fw = vm.ext.fw.pkg == "id.tinydroid.home" || vm.frames(t).iter().find_map(|f| {
+            let c = vm.cls(vm.mth(f.0).class);
+            let d = c.desc();
+            if d.starts_with(b"Landroid/os/SystemProperties") || d.starts_with(b"Ljava/lang/reflect/") { None } else { Some(c.loader() == 0) }
+        }).unwrap_or(true);
         let allowed = fw || ["debug.", "log.", "persist.log.", "persist.debug."].iter().any(|p| k.starts_with(p));
         if allowed { set_prop(vm, &k, &v); }
         else { vm.log(5, "tinydroid", &format!("denied property write to {k} from app")); }
