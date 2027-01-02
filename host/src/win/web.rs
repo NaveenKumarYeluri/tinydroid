@@ -375,7 +375,7 @@ pub fn tell(c: &str) -> bool {
     match k {
         "there" => return super::window::handle() != 0 && find().is_some(),
         "own" => return true,
-        "open" => { if t.web.is_some() { return true; } let d = std::path::absolute(format!("{}{m}", t.data)).map_or(String::new(), |p| p.to_string_lossy().replace('/', "\\")); return start(&d); }
+        "open" => { if t.web.is_some() { return true; } if !crate::web::safe_subpath(m) { eprintln!("web: invalid profile folder {m:?}"); return false; } let d = std::path::absolute(format!("{}{m}", t.data)).map_or(String::new(), |p| p.to_string_lossy().replace('/', "\\")); return start(&d); }
         "quit" => { if let Some(w) = &t.web { for n in w.pages.iter().map(|p| p.n).collect::<Vec<_>>() { shut(n); } } if let Some(mut w) = t.web.take() { unsafe { free(&mut w.env); } /* it saves what pages have stored: the job is only for when we fall */ if w.job != 0 { let mut l = [0u64; 18]; l[2] = 0; unsafe { SetInformationJobObject(w.job, 9, l.as_ptr(), 144); CloseHandle(w.job); } } } }
         _ if t.web.is_none() => return false,
         "page" => { let w = t.web.as_mut().unwrap(); w.pages.push(Page { n, wnd: 0, ctl: 0, ctl3: 0, view: 0, view19: 0, wait: vec![], at: None, seen: false, put: None, dialog: None, made: false }); if w.env != 0 { controller(n); } }

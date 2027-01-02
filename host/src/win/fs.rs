@@ -75,27 +75,34 @@ fn patient<T>(ours: bool, most: u32, what: &[u16], mut f: impl FnMut() -> Result
     loop {
         let who = ahead::WHO.load(Relaxed);
         let back = who != ahead::NOBODY;
-        #[allow(static_mut_refs)]
-        let busy = unsafe { &mut BUSY };
-        let i = if back { busy.iter().position(|x| x.0 == k) } else { None };
-        let r = if strict() && if back { i.is_none() } else { ms < 4 } { Err(32) } else { f() };
+        let seen = if back { BUSY.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == k).map(|x| x.1) } else { None };
+        let r = if strict() && if back { seen.is_none() } else { ms < 4 } { Err(32) } else { f() };
         match r {
             // somebody opens it on the side
             Err(SOON) => return r,
-            Err(e) if matches!(e, 32 | 33) || e == 5 && ours => match i {
-                None if back => { if busy.len() > 63 { busy.remove(0); } busy.push((k, std::time::Instant::now())); return Err(SOON); }
-                Some(i) if busy[i].1.elapsed().as_millis() < 2 * most as u128 => return Err(SOON),
+            Err(e) if matches!(e, 32 | 33) || e == 5 && ours => match seen {
+                None if back => {
+                    let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+                    if busy.len() > 63 { busy.remove(0); }
+                    busy.push((k, std::time::Instant::now()));
+                    return Err(SOON);
+                }
+                Some(t) if t.elapsed().as_millis() < 2 * most as u128 => return Err(SOON),
                 // that was long enough: what is tried now instead of it waits here
-                Some(i) => { busy.remove(i); ahead::WHO.store(ahead::NOBODY, Relaxed); return Err(e); }
+                Some(_) => {
+                    BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != k);
+                    ahead::WHO.store(ahead::NOBODY, Relaxed);
+                    return Err(e);
+                }
                 None => { if ms > most { return Err(e); } unsafe { Sleep(ms); } ms *= 2; }
             },
-            r => { if let Some(i) = i { busy.remove(i); } return r; }
+            r => { if seen.is_some() { BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != k); } return r; }
         }
     }
 }
 use std::sync::atomic::Ordering::Relaxed;
 /// What such threads wait for: a number for the name, and since when
-static mut BUSY: Vec<(u64, std::time::Instant)> = Vec::new();
+static BUSY: std::sync::Mutex<Vec<(u64, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 fn wait(ours: bool) -> u32 { if ours { 256 } else { 32 } }
 /// Set something about a file. The last flag of deleting and renaming is unknown to Windows before 10 1809, all of it to FAT.
 fn set(h: H, class: i32, flags: [u32; 2], v: &mut [u64]) -> Result<(), u32> {

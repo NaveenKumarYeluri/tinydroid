@@ -10,14 +10,23 @@ use crate::os::browser::{self, Proc};
 struct Page { n: u32, target: String, session: String, /* said before it was there */ wait: Vec<String> }
 struct Web { proc: Option<Proc>, buf: Vec<u8>, seen: usize, at: usize, out: Vec<u8>, pages: Vec<Page>, first: Option<String>, made: Vec<(u32, u32, u8)>, id: u32, version: String, gone: bool, up: bool }
 struct S { data: String, lang: String, base_proxy: Option<String>, proxy: Option<String>, blocked: bool, web: Option<Web>, old: Option<Proc> }
-static mut S: S = S { data: String::new(), lang: String::new(), base_proxy: None, proxy: None, blocked: false, web: None, old: None };
-#[allow(static_mut_refs)]
-fn s() -> &'static mut S { unsafe { &mut S } }
+static S: std::sync::Mutex<S> = std::sync::Mutex::new(S { data: String::new(), lang: String::new(), base_proxy: None, proxy: None, blocked: false, web: None, old: None });
+fn lock_s() -> std::sync::MutexGuard<'static, S> { S.lock().unwrap_or_else(|e| e.into_inner()) }
+fn quit_locked(t: &mut S) {
+    if let Some(mut w) = t.web.take() {
+        w.own(0, 1, "Browser.close", "{}");
+        if let Some(mut p) = w.proc.take() { p.hang_up(); t.old = Some(p); }
+    }
+}
+/// Validate a relative guest subpath intended to stay inside `data`.
+pub(crate) fn safe_subpath(m: &str) -> bool {
+    !m.contains("..") && !m.contains('\\') && !m.contains(':') && !m.chars().any(|c| c.is_control())
+}
 /// Where the device keeps its files, its language, and how to reach the network ("": not at all)
 pub fn home(data: &str, lang: &str, proxy: Option<&str>) {
     #[cfg(windows)]
     if edge() { return crate::os::web::home(data, lang, proxy); }
-    let s = s();
+    let mut s = lock_s();
     s.data = data.into();
     s.lang = lang.into();
     s.base_proxy = proxy.map(|p| p.into());
@@ -27,13 +36,13 @@ pub fn home(data: &str, lang: &str, proxy: Option<&str>) {
 pub fn block(on: bool) {
     #[cfg(windows)]
     if edge() { return crate::os::web::block(on); }
-    let s = s();
+    let mut s = lock_s();
     if s.blocked == on { return; }
     s.blocked = on;
     let next = if on { Some(String::new()) } else { s.base_proxy.clone() };
     let changed = next != s.proxy;
     s.proxy = next;
-    if changed && s.web.is_some() { tell("quit"); }
+    if changed && s.web.is_some() { quit_locked(&mut s); }
 }
 /// On Windows Edge (WebView2) can show pages, too: only for whoever asks for it with TINYDROID_BROWSER=edge.
 #[cfg(windows)]
@@ -45,9 +54,8 @@ const THRIFT: &[&str] = &["--headless=new", "--remote-debugging-pipe", "--no-fir
     "--disable-extensions", "--disable-default-apps", "--disable-component-extensions-with-background-pages", "--disable-background-networking", "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--disable-sync", "--disable-client-side-phishing-detection", "--metrics-recording-only", "--no-pings",
     "--disk-cache-size=1048576", "--media-cache-size=1048576", "--disable-gpu-shader-disk-cache", "--hide-scrollbars", /* a finger that goes to the right is no wish to go back */ "--overscroll-history-navigation=0", /* a finger that comes just after the first picture counts */ "--allow-pre-commit-input", "--password-store=basic", "--use-mock-keychain", "--disable-notifications"];
 const OFF: &str = "--disable-features=BackForwardCache,OverscrollHistoryNavigation,SpareRendererForSitePerProcess,Translate,OptimizationHints,OptimizationGuideModelDownloading,MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,OptimizationTargetPrediction,GlobalMediaControls,AudioServiceOutOfProcess";
-fn start(dir: &str, scale: &str) -> Result<Web, String> {
+fn start(t: &mut S, dir: &str, scale: &str) -> Result<Web, String> {
     let exe = browser::find().ok_or("no browser here: Chrome or Chromium would do (TINYDROID_BROWSER=/path/to/it)")?;
-    let t = s();
     // the one before it has the same folder: it has to be gone
     if let Some(mut c) = t.old.take() { c.finish(2000); }
     std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
@@ -173,11 +181,17 @@ pub fn tell(c: &str) -> bool {
     let (k, v) = c.split_once(' ').unwrap_or((c, ""));
     let (n, m) = v.split_once(' ').unwrap_or((v, ""));
     let n = n.parse().unwrap_or(0);
-    let t = s();
+    let mut t = lock_s();
     match (k, &mut t.web) {
         ("there", _) => return browser::find().is_some(),
         ("open", Some(w)) if !w.gone => {}
-        ("open", _) => { let d = format!("{}{m}", t.data); match start(&std::path::absolute(&d).map_or(d.clone(), |p| p.to_string_lossy().into_owned()), v.split(' ').next().unwrap_or("1")) { Ok(w) => t.web = Some(w), Err(e) => { eprintln!("web: {e}"); return false; } } }
+        ("open", _) => {
+            if !safe_subpath(m) { eprintln!("web: invalid profile folder {m:?}"); return false; }
+            let d = format!("{}{m}", t.data);
+            let abs = std::path::absolute(&d).map_or(d.clone(), |p| p.to_string_lossy().into_owned());
+            let scale = v.split(' ').next().unwrap_or("1");
+            match start(&mut t, &abs, scale) { Ok(w) => t.web = Some(w), Err(e) => { eprintln!("web: {e}"); return false; } }
+        }
         ("page", Some(w)) => w.add(n),
         // the engine knows the files of the device by the names they have on this computer
         ("send", Some(w)) => {
@@ -185,7 +199,7 @@ pub fn tell(c: &str) -> bool {
         }
         ("shut", Some(w)) => w.shut(n),
         // it saves what pages have stored, and nobody has to wait for that
-        ("quit", _) => { if let Some(mut w) = t.web.take() { w.own(0, 1, "Browser.close", "{}"); if let Some(mut p) = w.proc.take() { p.hang_up(); t.old = Some(p); } } }
+        ("quit", _) => quit_locked(&mut t),
         _ => return false,
     }
     true
@@ -212,7 +226,7 @@ pub(crate) fn rewrite_guest_paths(data: &str, m: &str) -> Option<String> {
 pub fn said() -> Option<(u32, String)> {
     #[cfg(windows)]
     if edge() { return crate::os::web::said(); }
-    let t = s();
+    let mut t = lock_s();
     let m = t.web.as_mut()?.next()?;
     if m.0 == 0 { if let Some(mut p) = t.web.take().and_then(|mut w| w.proc.take()) { p.hang_up(); p.finish(200); eprintln!("web: the engine has ended"); } }
     Some(m)
@@ -222,7 +236,7 @@ pub fn said() -> Option<(u32, String)> {
 #[cfg(windows)]
 pub fn trial(dir: &str) -> Result<(String, String, u128, usize), String> {
     let (exe, t) = (browser::find().ok_or("")?, std::time::Instant::now());
-    let mut w = start(dir, "2")?;
+    let mut w = start(&mut lock_s(), dir, "2")?;
     w.add(1);
     w.send(1, "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"document.body.textContent=6*7;6*7\"}}");
     w.send(1, "{\"id\":2,\"method\":\"Page.captureScreenshot\",\"params\":{\"format\":\"jpeg\"}}");
@@ -242,10 +256,10 @@ pub fn trial(dir: &str) -> Result<(String, String, u128, usize), String> {
     if why.is_empty() { Ok((exe, v, ms, pic)) } else { Err(format!("{exe} {v}: {why} ({ms} ms)")) }
 }
 /// This process ends or becomes another one: the browser goes first, and saves what pages have stored.
-pub fn end() { tell("quit"); if let Some(mut p) = s().old.take() { p.finish(1500); } }
+pub fn end() { tell("quit"); if let Some(mut p) = lock_s().old.take() { p.finish(1500); } }
 /// Memory of its processes that nobody else uses, in KiB
 pub fn kb() -> u64 {
     #[cfg(windows)]
     if edge() { return crate::os::web::kb(); }
-    s().web.as_ref().and_then(|w| w.proc.as_ref()).map_or(0, |p| browser::kb(p.id()))
+    lock_s().web.as_ref().and_then(|w| w.proc.as_ref()).map_or(0, |p| browser::kb(p.id()))
 }
