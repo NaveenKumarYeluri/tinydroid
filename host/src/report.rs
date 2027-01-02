@@ -80,6 +80,14 @@ pub fn privacy(data: &str) {
     println!("  The global network is controlled by --net on Linux and by the window button on Windows.");
     if blocked.is_empty() { println!("  No app is blocked individually."); }
     else { println!("  Blocked individually: {}", blocked.join(", ")); }
+    let domain_rules: Vec<(&str, &str)> = prefs.lines().filter_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        if (k.starts_with("netdeny.") || k.starts_with("netallow.")) && !v.is_empty() { Some((k, v)) } else { None }
+    }).collect();
+    if !domain_rules.is_empty() {
+        println!("  Domain rules:");
+        for (k, v) in domain_rules { println!("    {k}={v}"); }
+    }
     let netlog = crate::disk::text(format!("{data}/data/system/netlog")).unwrap_or_default();
     let attempts: Vec<&str> = netlog.lines().filter(|l| !l.trim().is_empty()).collect();
     println!();
@@ -172,6 +180,17 @@ pub fn privacy_json(data: &str) {
     }
     o.push_str("],\"blocked\":[");
     for (i, p) in blocked.iter().enumerate() { if i > 0 { o.push(','); } o.push_str(&jstr(p)); }
+    o.push_str("],\"domain_rules\":[");
+    let mut first_rule = true;
+    for l in prefs.lines() {
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let (kind, pkg) = if let Some(p) = k.strip_prefix("netdeny.") { ("deny", p) } else if let Some(p) = k.strip_prefix("netallow.") { ("allow", p) } else { continue };
+        for d in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+            if !first_rule { o.push(','); }
+            first_rule = false;
+            o.push_str(&format!("{{\"kind\":{},\"package\":{},\"domain\":{}}}", jstr(kind), jstr(pkg), jstr(d)));
+        }
+    }
     o.push_str("],\"network_attempts\":[");
     for (i, l) in attempts.iter().enumerate() {
         if i > 0 { o.push(','); }

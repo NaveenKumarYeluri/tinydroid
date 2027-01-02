@@ -29,7 +29,7 @@ fn safe_host(h: &str) -> bool {
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, /* blocked for the app in front, by its own setting */ pub blocked: bool, pub proxy: Option<(String, u16)>, blocked_ports: Vec<u16>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, /* blocked for the app in front, by its own setting */ pub blocked: bool, pub proxy: Option<(String, u16)>, blocked_ports: Vec<u16>, deny_domains: Vec<String>, allow_domains: Vec<String>, ip_hosts: HashMap<[u8; 4], String>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
         let proxy = proxy.and_then(|p| {
@@ -48,10 +48,33 @@ impl Net {
         if port != 0 && !self.blocked_ports.contains(&port) { self.blocked_ports.push(port); }
     }
     pub fn set_blocked(&mut self, on: bool) { self.blocked = on; }
+    pub fn set_domain_rules(&mut self, deny: Vec<String>, allow: Vec<String>) {
+        self.deny_domains = deny.into_iter().map(|s| s.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+        self.allow_domains = allow.into_iter().map(|s| s.trim().trim_end_matches('.').to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+    }
+    fn domain_matches(host: &str, rule: &str) -> bool {
+        rule == "*" || host == rule || host.ends_with(&format!(".{rule}"))
+    }
+    /// True when domain allow/deny rules block `h` (allow overrides deny).
+    pub fn domain_blocked(&self, h: &str) -> bool {
+        if self.deny_domains.is_empty() { return false; }
+        let host = h.trim().trim_end_matches('.').to_ascii_lowercase();
+        if self.allow_domains.iter().any(|r| Self::domain_matches(&host, r)) { return false; }
+        self.deny_domains.iter().any(|r| Self::domain_matches(&host, r))
+    }
+    pub fn host_for(&self, ip: &[u8]) -> Option<&str> {
+        let k = v4(ip)?;
+        self.ip_hosts.get(&k).map(String::as_str)
+    }
+    fn record_ip_host(&mut self, ip: [u8; 4], host: &str) {
+        if self.ip_hosts.len() >= 4096 && !self.ip_hosts.contains_key(&ip) { self.ip_hosts.clear(); }
+        self.ip_hosts.insert(ip, host.to_ascii_lowercase());
+    }
     pub fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         if h == "localhost" { return Ok(vec![SELF.into()]); }
         if !self.on || self.blocked { return Err(2); }
         if !safe_host(h) { return Err(2); }
+        if self.domain_blocked(h) { return Err(2); }
         if let Some([a, b, c, d]) = back(h) {
             if self.proxy.is_some() { return self.names.get(((c as usize) << 8 | d as usize).wrapping_sub(1)).filter(|_| (a, b) == (198, 18)).map(|n| vec![n.clone().into_bytes()]).ok_or(2); }
             // (nobody outside knows this network)
@@ -67,9 +90,13 @@ impl Net {
                     self.names.len()
                 }
             };
-            return Ok(vec![vec![198, 18, (i >> 8) as u8, i as u8]]);
+            let ip = [198, 18, (i >> 8) as u8, i as u8];
+            self.record_ip_host(ip, h);
+            return Ok(vec![ip.to_vec()]);
         }
-        self.resolve_raw(h)
+        let res = self.resolve_raw(h)?;
+        for a in &res { if let Some(ip) = v4(a) { self.record_ip_host(ip, h); } }
+        Ok(res)
     }
     /// Non-blocking DNS lookup bypassing fake proxy 198.18.x.y mappings.
     fn resolve_raw(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
@@ -116,6 +143,9 @@ impl Net {
         if !self.on || self.blocked { return Err(101); }
         let there = self.way(ip);
         if there == [127, 0, 0, 1] && self.blocked_ports.contains(&port) { return Err(111); }
+        if let Some(host) = self.ip_hosts.get(&ip).cloned() {
+            if self.domain_blocked(&host) { return Err(101); }
+        }
         let name = if ip[..2] == [198, 18] { self.names.get(((ip[2] as usize) << 8 | ip[3] as usize).wrapping_sub(1)).cloned() } else { None };
         let proxy = self.proxy.clone();
         self.busy();
@@ -313,6 +343,16 @@ mod tests {
         let mut f = Net::new(true, None);
         f.forbid_port(5555);
         assert_eq!(f.connect(0, &COMPUTER, 5555), Err(111));
+        // domain deny/allow rules match exact hosts and subdomains, with allow overriding deny
+        f.set_domain_rules(vec!["tracker.example".into()], vec!["safe.tracker.example".into()]);
+        assert!(f.domain_blocked("tracker.example"));
+        assert!(f.domain_blocked("a.tracker.example"));
+        assert!(!f.domain_blocked("safe.tracker.example"));
+        assert!(!f.domain_blocked("nottracker.example"));
+        assert_eq!(f.resolve("a.tracker.example"), Err(2));
+        f.record_ip_host([9, 9, 9, 9], "a.tracker.example");
+        assert_eq!(f.host_for(&[9, 9, 9, 9]), Some("a.tracker.example"));
+        assert_eq!(f.connect(0, &[9, 9, 9, 9], 443), Err(101));
         for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
     }
 }
