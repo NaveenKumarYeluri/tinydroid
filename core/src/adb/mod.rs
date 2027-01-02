@@ -235,7 +235,8 @@ impl Conn {
                 if self.cmd.0 == WRTE {
                     if let Some(s) = self.streams.iter().find(|s| s.id == self.cmd.2) {
                         let mut q = s.rx.q.borrow_mut();
-                        if q.len().saturating_add(k) > ROOM * 4 { self.dead = true; return; }
+                        // Allow pipelined WRTE bursts while bounding per-stream memory.
+                        if q.len().saturating_add(k) > 16 << 20 { m.vm.log(5, "adbd", &format!("stream {} rx queue exceeded limit", self.cmd.2)); self.dead = true; return; }
                         q.extend(&d[..k]);
                     }
                 } else { self.body.extend_from_slice(&d[..k]); }
