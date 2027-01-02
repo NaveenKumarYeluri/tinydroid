@@ -115,6 +115,10 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--block-net PACKAGE`, `--unblock-net PACKAGE` | block or allow network access for one app |
 | `--block-domain PACKAGE DOMAIN`, `--allow-domain PACKAGE DOMAIN`, `--unblock-domain PACKAGE DOMAIN` | manage per-app (or global `*`) domain deny/allow rules |
 | `--net-rules`, `--logs [N]` | list network/domain rules, or print recent blocked network attempts |
+| `--export-logs FILE` | save `netlog` to a file |
+| `--clear-app-data PKG`, `--rename-app PKG NAME` | clear an app's data folders (keeping the APK), or set a custom home-screen name |
+| `--set-pref KEY VALUE`, `--get-pref KEY` | set or read a Tinydroid preference in `prefs` |
+| `--dark`, `--light` | start in dark (night) mode or light mode for this run |
 | `--allow-gms` | opt in to routing `market://` and Play Store links to a user-installed store APK (off by default; does not bundle Google Play Services or spoof certification) |
 | `--install-app FILE` | copy an APK into the device's app folder; it appears on the home screen |
 | `--remove-app PACKAGE` | remove an installed app and its data |

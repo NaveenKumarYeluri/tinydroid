@@ -208,6 +208,71 @@ pub fn show_logs(data: &str, limit: usize) {
     for l in &lines[start..] { println!("{l}"); }
 }
 
+pub fn export_logs(data: &str, out: &str) -> Result<(), String> {
+    let text = crate::disk::text(format!("{data}/data/system/netlog")).unwrap_or_default();
+    fs::write(out, text).map_err(|e| format!("{out}: {e}"))?;
+    println!("exported logs to {out}");
+    Ok(())
+}
+
+pub fn clear_data(data: &str, pkg: &str) -> Result<(), String> {
+    check_pkg(pkg)?;
+    let Some(key) = meta_key(data, pkg)? else { return Err(format!("{pkg}: app not found")); };
+    if key.starts_with("system-") { return Err(format!("{pkg}: cannot clear data of a system app here")); }
+    let root = Path::new(data);
+    for rel in [
+        format!("data/user/0/{pkg}"), format!("data/user_de/0/{pkg}"), format!("data/data/{pkg}"),
+        format!("data/system/state/{pkg}"), format!("storage/emulated/0/Android/data/{pkg}"),
+    ] {
+        rm(&root.join(rel));
+    }
+    println!("cleared data for {pkg}");
+    Ok(())
+}
+
+pub fn rename_app(data: &str, pkg: &str, label: &str) -> Result<(), String> {
+    check_pkg(pkg)?;
+    let clean = label.trim().replace(['\n', '\r', '\0'], "");
+    if clean.len() > 120 { return Err("app name is too long (120 chars max)".into()); }
+    let Some(key) = meta_key(data, pkg)? else { return Err(format!("{pkg}: app not found")); };
+    let f = Path::new(data).join("data/system/apps").join(format!("{key}.name"));
+    if clean.is_empty() {
+        let _ = fs::remove_file(&f);
+        println!("reset name for {pkg}");
+    } else {
+        fs::write(&f, clean.as_bytes()).map_err(|e| format!("{}: {e}", f.display()))?;
+        println!("renamed {pkg} to {clean}");
+    }
+    Ok(())
+}
+
+fn check_pref_key(k: &str) -> Result<(), String> {
+    if k.is_empty() || k.len() > 128 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'*')) {
+        return Err(format!("{k:?}: bad preference key"));
+    }
+    Ok(())
+}
+
+pub fn set_pref(data: &str, key: &str, val: &str) -> Result<(), String> {
+    check_pref_key(key)?;
+    if val.contains('\n') || val.contains('\r') || val.contains('\0') {
+        return Err("preference value must be a single line".into());
+    }
+    let mut m = read_prefs(data);
+    if val.is_empty() { m.remove(key); } else { m.insert(key.to_string(), val.to_string()); }
+    write_prefs(data, &m)?;
+    if val.is_empty() { println!("cleared {key}"); } else { println!("set {key}={val}"); }
+    Ok(())
+}
+
+pub fn get_pref(data: &str, key: &str) -> Result<(), String> {
+    check_pref_key(key)?;
+    if let Some(v) = read_prefs(data).get(key) {
+        println!("{v}");
+    }
+    Ok(())
+}
+
 /// Inspect and verify an APK file's v2/v3 content integrity digest and certificate SHA-256 fingerprint.
 pub fn verify_apk(file: &str) -> Result<bool, String> {
     let data = fs::read(file).map_err(|e| format!("{file}: {e}"))?;
@@ -271,6 +336,24 @@ mod tests {
         assert!(norm_domain("bad/domain").is_err());
         set_net_block(d, "com.example.app", false).unwrap();
         assert!(!read_prefs(d).contains_key("netblock.com.example.app"));
+        // pref read/write/clear, clear_data, rename_app, export_logs
+        set_pref(d, "dark", "1").unwrap();
+        assert_eq!(read_prefs(d).get("dark").map(String::as_str), Some("1"));
+        assert!(set_pref(d, "bad/key", "1").is_err());
+        set_pref(d, "dark", "").unwrap();
+        assert!(!read_prefs(d).contains_key("dark"));
+        fs::create_dir_all(base.join("data/system/apps")).unwrap();
+        fs::create_dir_all(base.join("data/user/0/com.example.app")).unwrap();
+        fs::write(base.join("data/system/apps/data-app-ex.apk.txt"), "1\ncom.example.app\nEx\n.Main\n1.0\n").unwrap();
+        fs::write(base.join("data/user/0/com.example.app/k"), b"v").unwrap();
+        rename_app(d, "com.example.app", "Custom Name").unwrap();
+        assert_eq!(fs::read_to_string(base.join("data/system/apps/data-app-ex.apk.name")).unwrap(), "Custom Name");
+        clear_data(d, "com.example.app").unwrap();
+        assert!(!base.join("data/user/0/com.example.app").exists());
+        fs::write(base.join("data/system/netlog"), "com.example.app\tdns\texample.com\n").unwrap();
+        let out_log = base.join("exported.log");
+        export_logs(d, out_log.to_str().unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(out_log).unwrap(), "com.example.app\tdns\texample.com\n");
         let _ = fs::remove_dir_all(&base);
     }
 }
