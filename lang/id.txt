@@ -1098,3 +1098,6 @@ Aplikasi ini macet saat dibuka.
 
 Go back to the home screen?
 Kembali ke beranda?
+
+Always use selected app
+Selalu gunakan aplikasi yang dipilih
