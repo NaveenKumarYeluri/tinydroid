@@ -156,7 +156,7 @@ pub fn inflate(src: &[u8], mut give: impl FnMut(&[u8], usize) -> bool) -> Option
                 b.fill();
             }
             if e & KIND == MORE {
-                e = lit[(e >> 16) as usize + (b.bits >> LIT) as usize % (1 << (e >> 8 & 31))];
+                e = lit[(e >> 16) as usize + ((b.bits >> LIT) as usize & ((1 << (e >> 8 & 31)) - 1))];
                 if e & KIND == LETTER { put!(); continue; }
             }
             if e & KIND != BASE { if e & KIND == END { b.drop(e & 255)?; break; } return None; }
@@ -164,7 +164,7 @@ pub fn inflate(src: &[u8], mut give: impl FnMut(&[u8], usize) -> bool) -> Option
             let n = more(&b, e);
             b.drop((e & 255) + (e >> 8 & 31))?;
             let mut e = dist[b.bits as usize & (1 << DIST) - 1];
-            if e & KIND == MORE { e = dist[(e >> 16) as usize + (b.bits >> DIST) as usize % (1 << (e >> 8 & 31))]; }
+            if e & KIND == MORE { e = dist[(e >> 16) as usize + ((b.bits >> DIST) as usize & ((1 << (e >> 8 & 31)) - 1))]; }
             if e & KIND != BASE { return None; }
             let d = more(&b, e);
             b.drop((e & 255) + (e >> 8 & 31))?;

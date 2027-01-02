@@ -89,7 +89,16 @@ impl Cipher {
         if !self.buf.is_empty() { return Err("WRONG_FINAL_BLOCK_LENGTH"); }
         match self.last.take() {
             None => if self.pad { Err("WRONG_FINAL_BLOCK_LENGTH") } else { Ok(vec![]) },
-            Some(b) => { let p = b[15] as usize; if p == 0 || p > 16 || b[16 - p..].iter().any(|x| *x as usize != p) { Err("BAD_DECRYPT") } else { Ok(b[..16 - p].to_vec()) } }
+            Some(b) => {
+                let p = b[15] as usize;
+                let mut bad = (p == 0 || p > 16) as u8;
+                let start = 16usize.saturating_sub(p.min(16));
+                for (i, &x) in b.iter().enumerate() {
+                    let in_pad = (i >= start) as u8;
+                    bad |= in_pad & (x ^ p as u8);
+                }
+                if bad != 0 { Err("BAD_DECRYPT") } else { Ok(b[..16 - p].to_vec()) }
+            }
         }
     }
 }
@@ -146,14 +155,14 @@ pub fn register(n: &mut Nats) {
     n.n("EVP_MD_CTX_copy_ex", |vm, a| { theirs_ref!(vm, a, 0); *hctx(vm, a.r(0)) = hctx(vm, a.r(1)).clone(); Ok(1) });
     n.n("EVP_DigestInit_ex", |vm, a| { theirs_ref!(vm, a, 0); big!(vm, a, a.j(1)); *hctx(vm, a.r(0)) = Some(Hash::new(md(a.j(1)))); Ok(1) });
     n.n("EVP_DigestUpdate", |vm, a| { theirs_ref!(vm, a, 0); sum(vm, a, |vm, a| hctx(vm, a.r(0)), |h, d| h.update(d)) });
-    n.n("EVP_DigestUpdateDirect", |vm, a| { theirs_ref!(vm, a, 0); let d = unsafe { std::slice::from_raw_parts(a.j(1) as usize as *const u8, a.u(3) as usize) }; if let Some(h) = hctx(vm, a.r(0)) { h.update(d); } Ok(0) });
+    n.n("EVP_DigestUpdateDirect", |vm, a| { theirs_ref!(vm, a, 0); let (ptr, len) = (a.j(1) as usize, a.i(3)); if ptr == 0 || len < 0 { return err("Ljava/lang/IllegalArgumentException;", "invalid buffer"); } let d = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }; if let Some(h) = hctx(vm, a.r(0)) { h.update(d); } Ok(0) });
     n.n("EVP_DigestFinal_ex", |vm, a| { theirs_ref!(vm, a, 0); let Some(h) = hctx(vm, a.r(0)).take() else { return Ok(0) }; let h = h.finish(); vm.cut(a.r(1), a.u(2), h.len() as u32)?.copy_from_slice(&h); Ok(h.len() as u64) });
     fn hm(vm: &Vm, r: u32) -> &'static mut Option<Hmac> { unsafe { &mut *(nref(vm, r) as *mut Option<Hmac>) } }
     n.n("HMAC_CTX_new", |_, _| Ok(crate::handle::<Option<Hmac>>(None)));
     n.n("HMAC_CTX_free", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Option<Hmac>)) } Ok(0) });
     n.n("HMAC_Init_ex", |vm, a| { let k = vm.heap.bytes(a.r(1)).to_vec(); *hm(vm, a.r(0)) = Some(Hmac::new(md(a.j(2)), &k)); Ok(0) });
     n.n("HMAC_Update", |vm, a| { sum(vm, a, |vm, a| hm(vm, a.r(0)), |h, d| h.update(d)) });
-    n.n("HMAC_UpdateDirect", |vm, a| { let d = unsafe { std::slice::from_raw_parts(a.j(1) as usize as *const u8, a.u(3) as usize) }; if let Some(h) = hm(vm, a.r(0)) { h.update(d); } Ok(0) });
+    n.n("HMAC_UpdateDirect", |vm, a| { let (ptr, len) = (a.j(1) as usize, a.i(3)); if ptr == 0 || len < 0 { return err("Ljava/lang/IllegalArgumentException;", "invalid buffer"); } let d = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }; if let Some(h) = hm(vm, a.r(0)) { h.update(d); } Ok(0) });
     n.n("HMAC_Final", |vm, a| { let h = hm(vm, a.r(0)).take().map_or(vec![0; 32], |h| h.finish().to_vec()); Ok(vm.arr_bytes(&h) as u64) });
     // ciphers: id = key bits << 8 | mode
     n.n("EVP_get_cipherbyname", |vm, a| {
@@ -176,8 +185,16 @@ pub fn register(n: &mut Nats) {
         theirs_ref!(vm, a, 0);
         let c = cctx(vm, a.r(0));
         if a.j(1) != 0 { c.cid = a.j(1) as u64; c.mode = match c.cid & 255 { 1 => Mode::Ecb, 2 => Mode::Cbc, _ => Mode::Ctr }; }
-        if a.r(3) != 0 { c.aes = Some(Aes::new(vm.heap.bytes(a.r(3)))); }
-        if a.r(4) != 0 { c.iv.copy_from_slice(&vm.heap.bytes(a.r(4))[..16]); }
+        if a.r(3) != 0 {
+            let key = vm.heap.bytes(a.r(3));
+            let Some(aes) = Aes::try_new(key) else { return err("Ljava/security/InvalidKeyException;", "AES key must be 16, 24, or 32 bytes") };
+            c.aes = Some(aes);
+        }
+        if a.r(4) != 0 {
+            let iv = vm.heap.bytes(a.r(4));
+            if iv.len() < 16 { return err("Ljava/security/InvalidAlgorithmParameterException;", "IV must be 16 bytes"); }
+            c.iv.copy_from_slice(&iv[..16]);
+        }
         c.enc = a.z(5);
         c.buf.clear();
         c.last = None;
@@ -209,6 +226,8 @@ pub fn register(n: &mut Nats) {
         big!(vm, a, a.j(0));
         let r = match crate::hands::back::<Option<Vec<u8>>>(vm)? { Some(r) => r, None => {
             let key = vm.heap.bytes(a.r(2)).to_vec();
+            let want = if a.j(0) == 1 { 16 } else { 32 };
+            if key.len() != want { return err("Ljava/security/InvalidKeyException;", "invalid AES-GCM key length"); }
             let tl = a.u(3) as usize;
             if tl > 16 { return err("Ljava/lang/RuntimeException;", "error:1e000074:Cipher functions:OPENSSL_internal:TAG_TOO_LARGE"); }
             let nonce = vm.heap.bytes(a.r(6)).to_vec();
@@ -216,11 +235,11 @@ pub fn register(n: &mut Nats) {
             let ad = if a.r(10) == 0 { vec![] } else { vm.heap.bytes(a.r(10)).to_vec() };
             if !seal && d.len() < tl { return err("Ljavax/crypto/AEADBadTagException;", "BAD_DECRYPT"); }
             crate::hands::ship(vm, d.len() >= CODE, move || {
-                let x = Aes::new(&key);
+                let x = Aes::try_new(&key)?;
                 if seal { let t = x.gcm(&nonce, &ad, &mut d, true); d.extend_from_slice(&t[..tl]); return Some(d); }
                 let tag = d.split_off(d.len() - tl);
                 let t = x.gcm(&nonce, &ad, &mut d, false);
-                (t[..tl] == tag[..]).then_some(d)
+                ct_eq(&t[..tl], &tag[..]).then_some(d)
             })?
         } };
         let Some(d) = r.flatten() else { return err("Ljavax/crypto/AEADBadTagException;", "error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT") };

@@ -232,7 +232,13 @@ impl Conn {
             } else {
                 let k = d.len().min(self.left);
                 self.left -= k;
-                if self.cmd.0 == WRTE { if let Some(s) = self.streams.iter().find(|s| s.id == self.cmd.2) { s.rx.q.borrow_mut().extend(&d[..k]); } } else { self.body.extend_from_slice(&d[..k]); }
+                if self.cmd.0 == WRTE {
+                    if let Some(s) = self.streams.iter().find(|s| s.id == self.cmd.2) {
+                        let mut q = s.rx.q.borrow_mut();
+                        if q.len().saturating_add(k) > ROOM * 4 { self.dead = true; return; }
+                        q.extend(&d[..k]);
+                    }
+                } else { self.body.extend_from_slice(&d[..k]); }
                 d = &d[k..];
                 if self.left > 0 { return; }
             }

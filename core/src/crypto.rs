@@ -173,10 +173,18 @@ fn sbox() -> &'static ([u8; 256], [u8; 256]) {
         (s, i)
     })
 }
+/// Constant-time comparison of two byte slices (no early return on mismatch).
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() { return false; }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) { diff |= x ^ y; }
+    diff == 0
+}
 #[derive(Clone)]
 pub struct Aes { rk: Vec<[u8; 16]> }
 impl Aes {
-    pub fn new(key: &[u8]) -> Aes {
+    pub fn try_new(key: &[u8]) -> Option<Aes> {
+        if !matches!(key.len(), 16 | 24 | 32) { return None; }
         let s = &sbox().0;
         let nk = key.len() / 4;
         let nr = nk + 6;
@@ -189,8 +197,9 @@ impl Aes {
             let p = w[i - nk];
             w.push([p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]]);
         }
-        Aes { rk: w.chunks(4).map(|c| { let mut r = [0; 16]; for i in 0..16 { r[i] = c[i / 4][i % 4]; } r }).collect() }
+        Some(Aes { rk: w.chunks(4).map(|c| { let mut r = [0; 16]; for i in 0..16 { r[i] = c[i / 4][i % 4]; } r }).collect() })
     }
+    pub fn new(key: &[u8]) -> Aes { Self::try_new(key).expect("AES key must be 16, 24, or 32 bytes") }
     pub fn enc(&self, b: &mut [u8; 16]) {
         let s = &sbox().0;
         let n = self.rk.len() - 1;
@@ -265,5 +274,7 @@ mod t {
         let mut d = [0u8; 16];
         let t = Aes::new(&[0; 16]).gcm(&[0; 12], &[], &mut d, true);
         assert_eq!((hex(&d), hex(&t)), ("0388dace60b6a392f328c2b971b2fe78".into(), "ab6e47d42cec13bdf53a67b21257bddf".into()));
+        assert!(Aes::try_new(&[]).is_none() && Aes::try_new(&[0; 15]).is_none() && Aes::try_new(&[0; 16]).is_some());
+        assert!(ct_eq(b"abc", b"abc") && !ct_eq(b"abc", b"abd") && !ct_eq(b"ab", b"abc"));
     }
 }

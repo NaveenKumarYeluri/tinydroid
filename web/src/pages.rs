@@ -9,6 +9,7 @@ struct Block { at: usize, len: usize, zero: usize, file: bool }
 static mut BLOCKS: Vec<Block> = Vec::new();
 static mut FREE: Vec<(usize, usize)> = Vec::new();
 static mut NEXT: usize = 0;
+static mut IN_TAKE: bool = false;
 pub struct Pages;
 #[global_allocator]
 static A: Pages = Pages;
@@ -16,15 +17,23 @@ static A: Pages = Pages;
 /// `n` bytes on a page boundary, zero if asked for; null if there is no more memory.
 #[allow(static_mut_refs)]
 pub unsafe fn take(n: usize, zeroed: bool, file: bool) -> *mut u8 {
-    let n = (n + P - 1) & !(P - 1);
+    if IN_TAKE { return std::ptr::null_mut(); }
+    let Some(n) = n.checked_add(P - 1).map(|x| x & !(P - 1)) else { return std::ptr::null_mut() };
+    if n == 0 { return std::ptr::null_mut(); }
+    IN_TAKE = true;
     // the smallest hole that fits
     let hole = FREE.iter().enumerate().filter(|x| x.1 .1 >= n).min_by_key(|x| x.1 .1).map(|x| x.0);
     let (at, fresh) = match hole {
         Some(i) => { let (a, l) = FREE[i]; if l == n { FREE.swap_remove(i); } else { FREE[i] = (a + n, l - n); } (a, false) }
-        None => { let p = core::arch::wasm32::memory_grow(0, n / P); if p == usize::MAX { return std::ptr::null_mut(); } (p * P, true) }
+        None => {
+            let p = core::arch::wasm32::memory_grow(0, n / P);
+            if p == usize::MAX { IN_TAKE = false; return std::ptr::null_mut(); }
+            (p * P, true)
+        }
     };
     if zeroed && !fresh { std::ptr::write_bytes(at as *mut u8, 0, n); }
     BLOCKS.push(Block { at, len: n, zero: if fresh { n } else { 0 }, file });
+    IN_TAKE = false;
     at as *mut u8
 }
 #[allow(static_mut_refs)]

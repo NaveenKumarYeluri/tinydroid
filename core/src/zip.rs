@@ -48,15 +48,15 @@ impl Zip {
         let mut order = Vec::with_capacity(count as usize);
         let mut o = cd;
         for _ in 0..count {
-            if o + 46 > data.len() || rd32(data, o) != 0x0201_4b50 { return None; }
+            if o.checked_add(46).map_or(true, |x| x > data.len()) || rd32(data, o) != 0x0201_4b50 { return None; }
             let n = rd16(data, o + 28) as usize;
-            if o + 46 + n > data.len() { return None; }
+            if o.checked_add(46 + n).map_or(true, |x| x > data.len()) { return None; }
             crate::mem::at(data, o + 46, n);
             let mut h = hash_bytes(&data[o + 46..o + 46 + n]) as usize & (cap - 1);
             while tab[h] != 0 { h = (h + 1) & (cap - 1); }
-            tab[h] = o as u32;
+            tab[h] = (o as u32).checked_add(1)?;
             order.push(o as u32);
-            o += 46 + n + rd16(data, o + 30) as usize + rd16(data, o + 32) as usize;
+            o = o.checked_add(46 + n + rd16(data, o + 30) as usize + rd16(data, o + 32) as usize)?;
             if o > data.len() { return None; }
         }
         Some(Zip { data, cd, count, tab, order, path: path.to_string() })
@@ -67,7 +67,7 @@ impl Zip {
         let m = self.tab.len() - 1;
         let mut h = hash_bytes(name) as usize & m;
         while self.tab[h] != 0 {
-            let o = self.tab[h] as usize;
+            let o = (self.tab[h] - 1) as usize;
             let n = rd16(self.data, o + 28) as usize;
             crate::mem::at(self.data, o + 46, n);
             if &self.data[o + 46..o + 46 + n] == name { return Some(unsafe { self.data.as_ptr().add(o) }); }
@@ -79,8 +79,16 @@ impl Zip {
     pub fn entry(&self, name: &str) -> Option<Entry> { self.find(name.as_bytes()).map(Entry::at) }
     /// Stored bytes of an entry, still compressed if it is.
     /// Nothing if the archive is damaged and does not have them.
-    pub fn raw(&self, e: &Entry) -> &'static [u8] { let o = self.offset(e); self.data.get(o..o + e.csize as usize).unwrap_or(&[]) }
-    pub fn offset(&self, e: &Entry) -> usize { let l = e.lho as usize; if l + 30 > self.data.len() { return self.data.len(); } l + 30 + rd16(self.data, l + 26) as usize + rd16(self.data, l + 28) as usize }
+    pub fn raw(&self, e: &Entry) -> &'static [u8] {
+        let o = self.offset(e);
+        o.checked_add(e.csize as usize).and_then(|end| self.data.get(o..end)).unwrap_or(&[])
+    }
+    pub fn offset(&self, e: &Entry) -> usize {
+        let l = e.lho as usize;
+        if l.checked_add(30).map_or(true, |x| x > self.data.len()) || rd32(self.data, l) != 0x0403_4b50 { return self.data.len(); }
+        let extra = (rd16(self.data, l + 26) as usize).saturating_add(rd16(self.data, l + 28) as usize);
+        l.saturating_add(30).saturating_add(extra).min(self.data.len())
+    }
     /// Uncompressed content; borrowed from the mapping when stored.
     pub fn read(&self, name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
         let e = self.entry(name)?;
