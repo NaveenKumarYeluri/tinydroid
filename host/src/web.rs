@@ -181,25 +181,27 @@ pub fn tell(c: &str) -> bool {
     let (k, v) = c.split_once(' ').unwrap_or((c, ""));
     let (n, m) = v.split_once(' ').unwrap_or((v, ""));
     let n = n.parse().unwrap_or(0);
-    let mut t = lock_s();
+    let mut guard = lock_s();
+    let t = &mut *guard;
+    let data = t.data.clone();
     match (k, &mut t.web) {
         ("there", _) => return browser::find().is_some(),
         ("open", Some(w)) if !w.gone => {}
         ("open", _) => {
             if !safe_subpath(m) { eprintln!("web: invalid profile folder {m:?}"); return false; }
-            let d = format!("{}{m}", t.data);
+            let d = format!("{data}{m}");
             let abs = std::path::absolute(&d).map_or(d.clone(), |p| p.to_string_lossy().into_owned());
             let scale = v.split(' ').next().unwrap_or("1");
-            match start(&mut t, &abs, scale) { Ok(w) => t.web = Some(w), Err(e) => { eprintln!("web: {e}"); return false; } }
+            match start(t, &abs, scale) { Ok(w) => t.web = Some(w), Err(e) => { eprintln!("web: {e}"); return false; } }
         }
         ("page", Some(w)) => w.add(n),
         // the engine knows the files of the device by the names they have on this computer
         ("send", Some(w)) => {
-            if let Some(rewritten) = rewrite_guest_paths(&t.data, m) { w.send(n, &rewritten); }
+            if let Some(rewritten) = rewrite_guest_paths(&data, m) { w.send(n, &rewritten); }
         }
         ("shut", Some(w)) => w.shut(n),
         // it saves what pages have stored, and nobody has to wait for that
-        ("quit", _) => quit_locked(&mut t),
+        ("quit", _) => quit_locked(t),
         _ => return false,
     }
     true

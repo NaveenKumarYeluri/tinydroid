@@ -95,6 +95,8 @@ unsafe fn pipe(out: bool) -> Result<(H, H), String> {
 #[repr(C)] struct StartupEx { s: Startup, list: *mut u8 }
 
 pub struct Proc { h: H, job: H, pid: u32, r: H, w: H, i: *mut Io, o: *mut Io }
+// Owned exclusively by one thread at a time behind web::S Mutex.
+unsafe impl Send for Proc {}
 impl Proc {
     pub fn start(exe: &str, args: &[String]) -> Result<Proc, String> {
         unsafe {
