@@ -72,7 +72,7 @@ use vm::*;
 /// Everything above the bare virtual machine.
 #[derive(Default)]
 pub struct Ext {
-    pub annots: Map<u64, u32>,
+    pub annots: Map<(u32, u64), u32>,
     pub proxies: Map<ClassId, u32>,
     pub nmem: Map<u64, usize>,
     pub files: vfs::Files,

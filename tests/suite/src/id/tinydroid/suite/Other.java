@@ -19,6 +19,17 @@ class Other {
     static void eq(String[] a, Object none, String... b) { Suite.eq(Arrays.toString(a), Arrays.toString(b)); }
     /** Runs a program: exit code, output, complaints */
     @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Title { String value(); }
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Part { String packageName(); String[] versions(); }
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Choice { String id(); String label(); boolean defaultEnabled() default false; }
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface AnnoBundle { Part[] compatiblePackages(); Choice[] options() default {}; String name() default ""; }
+    @AnnoBundle(compatiblePackages = { @Part(packageName = "pkgA", versions = { "A.1", "A.2" }) }, options = { @Choice(id = "idA0", label = "Label A0"), @Choice(id = "idA1", label = "Label A1") }, name = "A")
+    static class AnnotatedA { }
+    @AnnoBundle(compatiblePackages = { @Part(packageName = "pkgB", versions = { "B.1", "B.2" }) }, options = { @Choice(id = "idB0", label = "Label B0"), @Choice(id = "idB1", label = "Label B1") }, name = "B")
+    static class AnnotatedB { }
+    @AnnoBundle(compatiblePackages = { @Part(packageName = "pkgC", versions = { "C.1", "C.2" }) }, options = { @Choice(id = "idC0", label = "Label C0"), @Choice(id = "idC1", label = "Label C1") }, name = "C")
+    static class AnnotatedC { }
+    @AnnoBundle(compatiblePackages = { @Part(packageName = "pkgD", versions = { "D.1", "D.2" }) }, options = { @Choice(id = "idD0", label = "Label D0"), @Choice(id = "idD1", label = "Label D1") }, name = "D")
+    static class AnnotatedD { }
     static void berjudul(int a, @Title("name") String b, @Title("large") long c) { }
     static String[] run(String... a) throws Exception { Process p = Runtime.getRuntime().exec(a); p.getOutputStream().close(); String o = new String(Suite.all(p.getInputStream())), e = new String(Suite.all(p.getErrorStream())); return new String[] { "" + p.waitFor(), o, e }; }
     /** Two that take the same intent, and say who they are */
@@ -212,6 +223,18 @@ class Other {
         s.test("what is written at a parameter", () -> {
             java.lang.reflect.Parameter[] p = Other.class.getDeclaredMethod("berjudul", int.class, String.class, long.class).getParameters();
             eq(p[0].getAnnotation(Title.class), null); eq(p[1].getAnnotation(Title.class).value(), "name"); eq(p[1].isAnnotationPresent(Title.class), true); eq(p[2].getAnnotation(Title.class).value(), "large"); eq(p[2].getAnnotation(Deprecated.class), null); eq(p[1].getAnnotations().length, 1); eq(p[1].getType(), String.class);
+        });
+        s.test("nested annotations keep their own values", () -> {
+            for (Class<?> c : new Class<?>[] { AnnotatedA.class, AnnotatedB.class, AnnotatedC.class, AnnotatedD.class }) {
+                String n = c.getSimpleName(), v = n.substring(n.length() - 1);
+                AnnoBundle b = c.getAnnotation(AnnoBundle.class);
+                Part[] p = b.compatiblePackages(); Choice[] o = b.options();
+                eq(b.name(), v);
+                eq(p.length, 1); eq(p[0].getClass().getInterfaces()[0], Part.class); eq(p[0].packageName(), "pkg" + v); eq(Arrays.toString(p[0].versions()), "[" + v + ".1, " + v + ".2]");
+                eq(o.length, 2);
+                eq(o[0].getClass().getInterfaces()[0], Choice.class); eq(o[0].id(), "id" + v + "0"); eq(o[0].label(), "Label " + v + "0");
+                eq(o[1].getClass().getInterfaces()[0], Choice.class); eq(o[1].id(), "id" + v + "1"); eq(o[1].label(), "Label " + v + "1"); eq(o[0].defaultEnabled(), false);
+            }
         });
         s.test("addresses", () -> {
             InetAddress a = InetAddress.getByName("2001:db8::1:0:5"); eq(a.getHostAddress(), "2001:db8::1:0:5"); eq(a.toString(), "/2001:db8::1:0:5"); eq(a.getHostName(), "2001:db8::1:0:5"); eq(new InetSocketAddress(a, 80).toString(), "2001:db8::1:0:5/2001:db8::1:0:5:80"); eq(Inet6Address.getByAddress(null, new byte[] { (byte) 0xfe, (byte) 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, 1).getHostAddress(), "fe80::1%lo");

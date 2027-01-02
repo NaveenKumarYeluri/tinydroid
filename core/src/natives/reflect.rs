@@ -265,7 +265,7 @@ fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Tr
             vm.static_get(f) as u32
         }
         Val::Method(m) => { let m = vm.resolve_method(d, *m)?; method_obj(vm, m) }
-        Val::Annotation(a) => return build_annotation(vm, d, a, (a as *const Annot as usize as u32) ^ 0x8000_0000, true),
+        Val::Annotation(a) => return build_annotation(vm, d, a, 0, true),
         Val::Array(vs) => {
             let e = vm.cls(ty).elem();
             if e == NONE { return Ok(0); }
@@ -284,11 +284,17 @@ fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Tr
         _ => 0,
     })
 }
+fn hash64(b: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &c in b { h = (h ^ c as u64).wrapping_mul(0x0000_0100_0000_01b3); }
+    h
+}
 /// Build (or fetch) the proxy for one annotation. Traps into
 /// AnnotationFactory once per annotation, then answers from the cache.
-fn build_annotation(vm: &mut Vm, d: &'static Dex, a: &Annot, off: u32, _nested: bool) -> Result<Ref, Trap> {
+fn build_annotation(vm: &mut Vm, d: &'static Dex, a: &Annot, off: u32, nested: bool) -> Result<Ref, Trap> {
     // nested annotations have no item offset: key them by content
-    let key = if off & 0x8000_0000 != 0 { (d.id as u64) << 32 | (hash_bytes(format!("{a:?}").as_bytes()) | 0x8000_0000) as u64 } else { (d.id as u64) << 32 | off as u64 };
+    let k = if nested { hash64(format!("{a:?}").as_bytes()) | 1 << 63 } else { off as u64 };
+    let key = (d.id, k);
     if let Some(g) = vm.ext.annots.get(&key) { return Ok(vm.globals[*g as usize]); }
     let t = vm.resolve_type(d, a.type_idx)?;
     let mc = vm.boot("Llibcore/reflect/AnnotationMember;");
@@ -321,9 +327,9 @@ fn build_annotation(vm: &mut Vm, d: &'static Dex, a: &Annot, off: u32, _nested: 
     let tm = vm.mirror(t);
     Err(Trap::call(m, &[tm, arr]).then(|vm, st, r| {
         let g = vm.global(r.unwrap() as u32);
-        vm.ext.annots.insert(st[0] as u64 | (st[1] as u64) << 32, g);
+        vm.ext.annots.insert((st[0], st[1] as u64 | (st[2] as u64) << 32), g);
         Ok(0)
-    }, &[key as u32, (key >> 32) as u32], 0).retry())
+    }, &[d.id, k as u32, (k >> 32) as u32], 0).retry())
 }
 fn annotations(vm: &mut Vm, d: Option<&'static Dex>, set: u32) -> Result<Vec<Ref>, Trap> {
     let mut v = Vec::new();
