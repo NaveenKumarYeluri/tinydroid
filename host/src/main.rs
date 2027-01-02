@@ -92,7 +92,7 @@ impl Host for H {
         t - lost + 1_000_000_000
     }
     fn spent(&self) -> u64 { os::spent() }
-    fn wall_ms(&self) -> i64 { if skipped() != 0 { return 1_798_200_000_000 + (self.now() / 1_000_000) as i64; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 }
+    fn wall_ms(&self) -> i64 { if skipped() != 0 { return 1_798_200_000_000 + (self.now() / 1_000_000) as i64; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
     fn log(&mut self, p: i32, tag: &str, m: &str) { if (tag == "Suite" && m == "done") || (tag == "Test" && m.starts_with("done, ")) { SUITE.store(true, std::sync::atomic::Ordering::Relaxed); } if p >= self.quiet { use std::io::Write; let s = format!("{:7.3} {} {}: {}\n", self.t0.elapsed().as_secs_f64(), b"??VDIWEF"[p as usize & 7] as char, tag, m); let _ = std::io::stderr().write_all(s.as_bytes()); } }
     fn random(&mut self, b: &mut [u8]) { os::random(b) }
     fn forget(&mut self, d: &'static [u8]) { os::forget(d) }
@@ -185,18 +185,52 @@ fn list_apps(data: &str, sys: &str) {
     rows.sort();
     for (pkg, label, ver) in rows { println!("{pkg}\t{label}\t{ver}"); }
 }
-/// Record one refused network attempt, in a bounded local file for the privacy report.
+/// Buffered local log of refused network attempts for the privacy report.
+struct NetLog { data: String, lines: std::collections::VecDeque<String>, dirty: bool, flushed: std::time::Instant }
+static NETLOG: std::sync::Mutex<Option<NetLog>> = std::sync::Mutex::new(None);
+fn netlog_write(data: &str, lines: &std::collections::VecDeque<String>) {
+    let dir = format!("{data}/data/system");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = format!("{dir}/netlog");
+    let mut out = String::with_capacity(lines.len() * 48);
+    for l in lines { out.push_str(l); out.push('\n'); }
+    let _ = std::fs::write(&path, out);
+}
+fn flush_netlog() {
+    let mut g = NETLOG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(nl) = g.as_mut() {
+        if nl.dirty {
+            netlog_write(&nl.data, &nl.lines);
+            nl.dirty = false;
+            nl.flushed = std::time::Instant::now();
+        }
+    }
+}
 fn netlog(data: &str, pkg: &str, kind: &str, what: &str) {
     fn clean(s: &str) -> String { s.chars().filter(|c| !c.is_control() && *c != '\t').take(200).collect() }
     let pkg = clean(if pkg.is_empty() { "(system)" } else { pkg });
     let what = clean(what);
-    let dir = format!("{data}/data/system");
-    let _ = std::fs::create_dir_all(&dir);
-    let path = format!("{dir}/netlog");
-    let mut lines: Vec<String> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(String::from).collect();
-    lines.push(format!("{pkg}\t{kind}\t{what}"));
-    if lines.len() > 400 { let cut = lines.len() - 400; lines.drain(..cut); }
-    let _ = std::fs::write(&path, lines.join("\n") + "\n");
+    let mut g = NETLOG.lock().unwrap_or_else(|e| e.into_inner());
+    let nl = g.get_or_insert_with(|| {
+        let path = format!("{data}/data/system/netlog");
+        let lines: std::collections::VecDeque<String> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(String::from).collect();
+        NetLog { data: data.to_string(), lines, dirty: false, flushed: std::time::Instant::now() }
+    });
+    if nl.data != data {
+        if nl.dirty { netlog_write(&nl.data, &nl.lines); }
+        let path = format!("{data}/data/system/netlog");
+        nl.lines = std::fs::read_to_string(&path).unwrap_or_default().lines().map(String::from).collect();
+        nl.data = data.to_string();
+        nl.dirty = false;
+    }
+    nl.lines.push_back(format!("{pkg}\t{kind}\t{what}"));
+    while nl.lines.len() > 400 { nl.lines.pop_front(); }
+    nl.dirty = true;
+    if nl.flushed.elapsed() >= std::time::Duration::from_secs(2) {
+        netlog_write(&nl.data, &nl.lines);
+        nl.dirty = false;
+        nl.flushed = std::time::Instant::now();
+    }
 }
 fn ip_text(ip: &[u8]) -> String { if ip.len() == 4 { format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]) } else { ip.iter().map(|b| format!("{b:02x}")).collect() } }
 /// Allow only plain http:// or https:// URLs without whitespace or control characters.
@@ -237,6 +271,7 @@ const SAY: &str = "TINYDROID_SAY";
 fn leave(m: &mut Machine) {
     // an app that closes at once has often said why: that can be read for as long as it wanted
     if let (Some((t, at)), false, false) = (&m.vm.ext.fw.ui.toast, m.vm.ext.fw.pkg == "id.tinydroid.home", std::env::var_os(SAY).is_some()) { std::env::set_var(SAY, format!("{} {}", at.saturating_sub(m.vm.host.now()) / 1_000_000, t.replace('\0', "").chars().take(500).collect::<String>())); }
+    flush_netlog();
     tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); std::env::set_var("TINYDROID_WROTE", disk::keep());
 }
 /// How much went to the disk

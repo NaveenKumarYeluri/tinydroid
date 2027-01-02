@@ -14,10 +14,10 @@ D=${2:-$HOME/apps/$1}; mkdir -p "$D"; F=https://f-droid.org; H=$(cd "$(dirname "
 for p in $l; do
   [ -f "$D/$p.apk" ] && continue
   # an app may have a package for each kind of processor, all of them with the same name of the version: wanted is the one for arm64, or one without native code
-  for v in $(curl -fsL --retry 3 $F/api/v1/packages/$p | python3 -I -c 'import json, sys; j = json.load(sys.stdin); v = j["packages"]; n = next(x["versionName"] for x in v if x["versionCode"] == j["suggestedVersionCode"]); print(*[x["versionCode"] for x in v if x["versionName"] == n])'); do
+  for v in $(curl --proto '=https' --tlsv1.2 -fsL --retry 3 $F/api/v1/packages/$p | python3 -I -c 'import json, sys; j = json.load(sys.stdin); v = j["packages"]; n = next(x["versionName"] for x in v if x["versionCode"] == j["suggestedVersionCode"]); print(*[x["versionCode"] for x in v if x["versionName"] == n])'); do
     n=$(python3 -I "$H/zipget.py" $F/repo/${p}_$v.apk 2> /dev/null) || continue
     grep -q '^lib/arm64-v8a/' <<< "$n" || ! grep -q '^lib/' <<< "$n" || continue
-    echo "$p $v"; curl -fsL --retry 3 -o "$D/$p.part" $F/repo/${p}_$v.apk && mv "$D/$p.part" "$D/$p.apk" && break
+    echo "$p $v"; curl --proto '=https' --tlsv1.2 -fsL --retry 3 -o "$D/$p.part" $F/repo/${p}_$v.apk && mv "$D/$p.part" "$D/$p.apk" && break
   done
   [ -f "$D/$p.apk" ] || { echo "$p: no package for arm64 found"; bad=1; }
 done

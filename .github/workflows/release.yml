@@ -43,8 +43,9 @@ jobs:
     needs: [packages, windows]
     if: ${{ github.event_name == 'push' || inputs.publish }}
     runs-on: ubuntu-24.04
+    env: { TAG: '${{ needs.packages.outputs.tag }}' }
     steps:
-      - run: gh release edit '${{ needs.packages.outputs.tag }}' --draft=false --latest
+      - run: gh release edit "$TAG" --draft=false --latest
 
   # only tried: the draft goes, whatever Windows said about it
   tried:
