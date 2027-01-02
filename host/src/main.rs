@@ -103,10 +103,21 @@ impl Host for H {
     fn shown(&self) -> (u64, u64) { os::shown() }
     fn written(&self) -> (u64, u64) { (os::written(), disk::ram()) }
     fn launch(&mut self, p: &tinydroid_core::vm::Program) -> Result<Box<dyn tinydroid_core::vm::Prog>, i32> { prog::start(p) }
-    fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> { let r = self.net.resolve(h); if r.is_err() && (!self.net.on || self.net.blocked) { netlog(&self.data, &self.pkg, "dns", h); } r }
+    fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> { let r = self.net.resolve(h); if r.is_err() && (!self.net.on || self.net.blocked || self.net.domain_blocked(h)) { let kind = if self.net.domain_blocked(h) { "dns-denied" } else { "dns" }; netlog(&self.data, &self.pkg, kind, h); } r }
     fn servers(&mut self) -> String { self.net.servers() }
     fn net_socket(&mut self, _f: i32, ty: i32) -> Result<i32, i32> { self.net.socket(ty) }
-    fn net_connect(&mut self, h: i32, ip: &[u8], port: u16) -> Result<(), i32> { let r = self.net.connect(h, ip, port); if r.is_err() && (!self.net.on || self.net.blocked) { netlog(&self.data, &self.pkg, "connect", &format!("{}:{port}", ip_text(ip))); } r }
+    fn net_connect(&mut self, h: i32, ip: &[u8], port: u16) -> Result<(), i32> {
+        let r = self.net.connect(h, ip, port);
+        if r.is_err() {
+            let host = self.net.host_for(ip).map(str::to_string);
+            let denied = host.as_deref().is_some_and(|n| self.net.domain_blocked(n));
+            if !self.net.on || self.net.blocked || denied {
+                let what = match host { Some(n) => format!("{n}:{port}"), None => format!("{}:{port}", ip_text(ip)) };
+                netlog(&self.data, &self.pkg, if denied { "connect-denied" } else { "connect" }, &what);
+            }
+        }
+        r
+    }
     fn net_send(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> { let r = self.net.send(h, b, to); if r.is_err() && (!self.net.on || self.net.blocked) { if let Some((ip, port)) = to { netlog(&self.data, &self.pkg, "send", &format!("{}:{port}", ip_text(ip))); } } r }
     fn net_recv(&mut self, h: i32, b: &mut [u8], peek: bool) -> Result<(usize, Option<(Vec<u8>, u16)>), i32> { self.net.recv(h, b, peek) }
     fn net_avail(&mut self, h: i32) -> usize { self.net.avail(h) }
@@ -120,7 +131,15 @@ impl Host for H {
     fn net_close(&mut self, h: i32) { self.net.close(h) }
     fn net_quiet(&mut self) -> u64 { self.net.quiet() }
     fn net_count(&mut self) -> [u64; 4] { self.net.count }
-    fn net_app(&mut self, pkg: &str, blocked: bool) { self.pkg = pkg.to_string(); self.net.set_blocked(blocked); prog::set_blocked(blocked); web::block(blocked); }
+    fn net_app(&mut self, pkg: &str, blocked: bool) {
+        self.pkg = pkg.to_string();
+        let (deny, allow) = apps::domain_rules_for(&self.data, pkg);
+        self.net.set_blocked(blocked);
+        self.net.set_domain_rules(deny.clone(), allow.clone());
+        prog::set_blocked(blocked);
+        prog::set_domain_rules(&deny, &allow);
+        web::block(blocked);
+    }
     fn vault(&mut self, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> { vault::keep(&self.data, name, put) }
     fn build(&self) -> Option<u64> { vault::program() }
     #[cfg(target_arch = "x86_64")]
@@ -287,6 +306,15 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --backup FILE    save the data folder to a zip file (stored, uncompressed); --export is the same
   --restore FILE   unpack a backup that --backup made into the data folder; --import is the same
   --export-app PKG FILE  save one app (APK, metadata and data) to a zip; --import-app FILE restores it
+  --password PASS  encrypt/decrypt backups with AES-256-GCM (or set TINYDROID_BACKUP_PASSWORD)
+  --verify-apk FILE  check an APK's v2/v3 content integrity digest and signer SHA-256 fingerprint
+  --block-net PKG  block network access for one app in prefs; --unblock-net PKG allows it again
+  --block-domain PKG DOM  deny a domain (and subdomains) for PKG (or * for all apps)
+  --allow-domain PKG DOM  allow a domain (overrides deny) for PKG (or * for all apps)
+  --unblock-domain PKG DOM  remove deny/allow domain rules for DOM on PKG
+  --net-rules      print per-app network blocks and domain rules
+  --logs [N]       print the last N (default 50) blocked network attempts from netlog
+  --allow-gms      allow routing market:// and Play Store links to a user-installed store APK (off by default)
   --install-app FILE  copy an APK into the data folder; --remove-app PKG deletes an app and its data
   --open-app PKG   start an installed app, for example with --serve or --script
   --screenshot FILE  without a window: wait for the screen and save it there as PNG
@@ -313,7 +341,7 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] offline: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, report_json: bool, backup: Option<String>, restore: Option<String>, import_app: Option<String>, export_app: Option<(String, String)>, install_app: Option<String>, remove_app: Option<String>, open_app: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] offline: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, report_json: bool, backup: Option<String>, restore: Option<String>, import_app: Option<String>, export_app: Option<(String, String)>, password: Option<String>, verify_apk: Option<String>, block_net: Option<String>, unblock_net: Option<String>, block_domain: Option<(String, String)>, allow_domain: Option<(String, String)>, unblock_domain: Option<(String, String)>, net_rules: bool, logs: Option<usize>, install_app: Option<String>, remove_app: Option<String>, open_app: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 /// A bad option is a message, not a crash.
@@ -328,7 +356,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] offline: false, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, report_json: false, backup: None, restore: None, import_app: None, export_app: None, install_app: None, remove_app: None, open_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] offline: false, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, report_json: false, backup: None, restore: None, import_app: None, export_app: None, password: None, verify_apk: None, block_net: None, unblock_net: None, block_domain: None, allow_domain: None, unblock_domain: None, net_rules: false, logs: None, install_app: None, remove_app: None, open_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -406,6 +434,31 @@ fn main() {
             "--backup" | "--export" => { if v.is_empty() { bad_opt("--backup", &v); } o.backup = Some(v); }
             "--restore" | "--import" => { if v.is_empty() { bad_opt("--restore", &v); } o.restore = Some(v); }
             "--import-app" => { if v.is_empty() { bad_opt("--import-app", &v); } o.import_app = Some(v); }
+            "--password" => { if v.is_empty() { bad_opt("--password", &v); } o.password = Some(v); }
+            "--verify-apk" => { if v.is_empty() { bad_opt("--verify-apk", &v); } o.verify_apk = Some(v); }
+            "--block-net" => { if v.is_empty() { bad_opt("--block-net", &v); } o.block_net = Some(v); }
+            "--unblock-net" => { if v.is_empty() { bad_opt("--unblock-net", &v); } o.unblock_net = Some(v); }
+            "--block-domain" => {
+                let dom = a.get(i).cloned().unwrap_or_default();
+                if v.is_empty() || dom.is_empty() { bad_opt("--block-domain", &v); }
+                i += 1;
+                o.block_domain = Some((v, dom));
+            }
+            "--allow-domain" => {
+                let dom = a.get(i).cloned().unwrap_or_default();
+                if v.is_empty() || dom.is_empty() { bad_opt("--allow-domain", &v); }
+                i += 1;
+                o.allow_domain = Some((v, dom));
+            }
+            "--unblock-domain" => {
+                let dom = a.get(i).cloned().unwrap_or_default();
+                if v.is_empty() || dom.is_empty() { bad_opt("--unblock-domain", &v); }
+                i += 1;
+                o.unblock_domain = Some((v, dom));
+            }
+            "--net-rules" => { o.net_rules = true; i -= 1; }
+            "--logs" => match v.parse::<usize>() { Ok(n) => o.logs = Some(n), Err(_) => { o.logs = Some(50); i -= 1; } },
+            "--allow-gms" => { o.cfg.props.push(("tinydroid.gms".into(), "1".into())); i -= 1; }
             "--install-app" => { if v.is_empty() { bad_opt("--install-app", &v); } o.install_app = Some(v); }
             "--remove-app" => { if v.is_empty() { bad_opt("--remove-app", &v); } o.remove_app = Some(v); }
             "--open-app" => { if v.is_empty() { bad_opt("--open-app", &v); } o.open_app = Some(v); }
@@ -429,10 +482,23 @@ fn main() {
     if o.list { if o.sys.is_empty() { o.sys = at("image"); } list_apps(&o.data, &o.sys); return; }
     if o.report { report::privacy(&o.data); return; }
     if o.report_json { report::privacy_json(&o.data); return; }
-    if let Some(f) = &o.backup { if let Err(e) = backup::save(&o.data, f) { eprintln!("--backup: {e}"); std::process::exit(1); } return; }
-    if let Some(f) = &o.restore { if let Err(e) = backup::restore(&o.data, f) { eprintln!("--restore: {e}"); std::process::exit(1); } return; }
-    if let Some(f) = &o.import_app { if let Err(e) = backup::restore_app(&o.data, f) { eprintln!("--import-app: {e}"); std::process::exit(1); } return; }
-    if let Some((pkg, f)) = &o.export_app { if let Err(e) = backup::save_app(&o.data, pkg, f) { eprintln!("--export-app: {e}"); std::process::exit(1); } return; }
+    let pw = o.password.clone().or_else(|| std::env::var("TINYDROID_BACKUP_PASSWORD").ok().filter(|s| !s.is_empty()));
+    if let Some(f) = &o.backup { if let Err(e) = backup::save_with(&o.data, f, pw.as_deref()) { eprintln!("--backup: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.restore { if let Err(e) = backup::restore_with(&o.data, f, pw.as_deref()) { eprintln!("--restore: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.import_app { if let Err(e) = backup::restore_app_with(&o.data, f, pw.as_deref()) { eprintln!("--import-app: {e}"); std::process::exit(1); } return; }
+    if let Some((pkg, f)) = &o.export_app { if let Err(e) = backup::save_app_with(&o.data, pkg, f, pw.as_deref()) { eprintln!("--export-app: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.verify_apk { match apps::verify_apk(f) { Ok(true) => return, Ok(false) => std::process::exit(1), Err(e) => { eprintln!("--verify-apk: {e}"); std::process::exit(1); } } }
+    if let Some(pkg) = &o.block_net { if let Err(e) = apps::set_net_block(&o.data, pkg, true) { eprintln!("--block-net: {e}"); std::process::exit(1); } return; }
+    if let Some(pkg) = &o.unblock_net { if let Err(e) = apps::set_net_block(&o.data, pkg, false) { eprintln!("--unblock-net: {e}"); std::process::exit(1); } return; }
+    if let Some((pkg, dom)) = &o.block_domain { if let Err(e) = apps::update_domain_rule(&o.data, pkg, dom, "netdeny", false) { eprintln!("--block-domain: {e}"); std::process::exit(1); } return; }
+    if let Some((pkg, dom)) = &o.allow_domain { if let Err(e) = apps::update_domain_rule(&o.data, pkg, dom, "netallow", false) { eprintln!("--allow-domain: {e}"); std::process::exit(1); } return; }
+    if let Some((pkg, dom)) = &o.unblock_domain {
+        if let Err(e) = apps::update_domain_rule(&o.data, pkg, dom, "netdeny", true) { eprintln!("--unblock-domain: {e}"); std::process::exit(1); }
+        if let Err(e) = apps::update_domain_rule(&o.data, pkg, dom, "netallow", true) { eprintln!("--unblock-domain: {e}"); std::process::exit(1); }
+        return;
+    }
+    if o.net_rules { apps::list_net_rules(&o.data); return; }
+    if let Some(n) = o.logs { apps::show_logs(&o.data, n); return; }
     if let Some(f) = &o.install_app { if let Err(e) = apps::install(&o.data, f) { eprintln!("--install-app: {e}"); std::process::exit(1); } return; }
     if let Some(pkg) = &o.remove_app { if let Err(e) = apps::remove(&o.data, pkg) { eprintln!("--remove-app: {e}"); std::process::exit(1); } return; }
     if let Some(pkg) = &o.open_app { match apps::open_guest(&o.data, pkg) { Ok(g) => o.open = Some(g), Err(e) => { eprintln!("--open-app: {e}"); std::process::exit(2); } } }
@@ -540,9 +606,10 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         v
     });
     if o.program {
-        return prog::be(|lent, blocked, fports| {
+        return prog::be(|lent, blocked, fports, deny, allow| {
             let mut n = net::Net::new(o.cfg.net && !blocked, o.proxy.clone());
             n.set_blocked(blocked);
+            n.set_domain_rules(deny.to_vec(), allow.to_vec());
             for &p in fports { n.forbid_port(p); }
             if blocked { o.cfg.props.push(("tinydroid.netblocked".into(), "true".into())); }
             let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: n, sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
