@@ -114,12 +114,12 @@ impl Net {
         if here(ip) { if !self.s(h)?.udp { return Err(111); } self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = ((ip, port), St::Open); return Ok(()); }
         // without the internet it is as on a phone in the airplane: there are sockets, and nothing can be reached
         if !self.on || self.blocked { return Err(101); }
+        let there = self.way(ip);
+        if there == [127, 0, 0, 1] && self.blocked_ports.contains(&port) { return Err(111); }
         let name = if ip[..2] == [198, 18] { self.names.get(((ip[2] as usize) << 8 | ip[3] as usize).wrapping_sub(1)).cloned() } else { None };
         let proxy = self.proxy.clone();
         self.busy();
         if self.s(h)?.udp { self.known(h)?; }
-        let there = self.way(ip);
-        if there == [127, 0, 0, 1] && self.blocked_ports.contains(&port) { return Err(111); }
         let s = self.s(h)?;
         // a socket for datagrams may choose another one at any time
         if s.udp { s.st = St::New; }
