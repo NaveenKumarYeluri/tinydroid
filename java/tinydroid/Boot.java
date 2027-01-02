@@ -181,7 +181,7 @@ public final class Boot {
         c.keyboardHidden = Configuration.KEYBOARDHIDDEN_NO;
         c.hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_YES;
         c.navigation = Configuration.NAVIGATION_NONAV;
-        c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_NO;
+        c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | (Prefs.dark() ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
         c.setLocales(locales);
         c.windowConfiguration.setBounds(new Rect(0, 0, d[0], d[1]));
         c.windowConfiguration.setAppBounds(new Rect(0, 0, d[0], d[1]));

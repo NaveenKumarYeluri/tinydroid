@@ -67,6 +67,22 @@ public final class Prefs {
         return s.isEmpty() ? get("gms", "0").equals("1") : s.equals("1") || s.equals("true");
     }
     public static void gms(boolean on) { android.os.SystemProperties.set("tinydroid.gms", ""); put("gms", on ? "1" : null); }
+    /** Dark mode (night UI mode) setting; command line (--dark / --light) overrides saved prefs. */
+    public static boolean dark() {
+        String s = android.os.SystemProperties.get("tinydroid.dark", "");
+        return s.isEmpty() ? get("dark", "0").equals("1") : s.equals("1") || s.equals("true");
+    }
+    public static void dark(boolean on) { android.os.SystemProperties.set("tinydroid.dark", ""); put("dark", on ? "1" : null); Boot.turned(); }
+    /** Saved "Always" handler ("pkg/cls") for an open-with intent key. */
+    static String defaultOpen(String key) { return get("open." + key, ""); }
+    static void defaultOpen(String key, String component) { put("open." + key, component == null || component.isEmpty() ? null : component); }
+    public static void clearDefaults() {
+        java.util.ArrayList<String> keys = new java.util.ArrayList<>();
+        synchronized (Prefs.class) {
+            for (String k : all().keySet()) if (k.startsWith("open.")) keys.add(k);
+        }
+        for (String k : keys) put(k, null);
+    }
     /** May native code that computes use several processors at the same time? The host reads it when the next app starts. */
     public static boolean many() { return !get("cores", "").equals("1"); }
     public static void many(boolean on) { put("cores", on ? null : "1"); }
