@@ -13,7 +13,9 @@ use std::sync::{Condvar, Mutex, OnceLock};
 pub static WITH: OnceLock<Vec<String>> = OnceLock::new();
 /// Whether the parent app is individually blocked from using the network.
 static BLOCKED: AtomicBool = AtomicBool::new(false);
+static FORBID_PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 pub fn set_blocked(on: bool) { BLOCKED.store(on, Ordering::Relaxed); }
+pub fn set_forbid_ports(ports: &[u16]) { *FORBID_PORTS.lock().unwrap_or_else(|e| e.into_inner()) = ports.to_vec(); }
 /// Files of this computer that the device has for this run only: their name there and here. A program of an app sees them, too.
 static LENT: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn lend(name: &str, file: &str) { LENT.lock().unwrap().extend([name.into(), file.into()]); }
@@ -112,7 +114,8 @@ pub fn start(p: &Program) -> Result<Box<dyn Prog>, i32> {
     sock::door();
     let mut b = vec![0; 4];
     let blocked = if BLOCKED.load(Ordering::Relaxed) { "1" } else { "0" }.to_string();
-    for l in [&vec![p.path.clone(), p.cwd.clone(), p.who.clone(), p.tty.clone(), p.me.map(|x| x.to_string()).join(" "), p.open.clone(), blocked], &p.more, &p.args, &p.env, &p.names, &p.libs, &LENT.lock().unwrap()] { text(&mut b, l); }
+    let fports = FORBID_PORTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+    for l in [&vec![p.path.clone(), p.cwd.clone(), p.who.clone(), p.tty.clone(), p.me.map(|x| x.to_string()).join(" "), p.open.clone(), blocked, fports], &p.more, &p.args, &p.env, &p.names, &p.libs, &LENT.lock().unwrap()] { text(&mut b, l); }
     let n = b.len() as u32 - 4;
     b[..4].copy_from_slice(&n.to_le_bytes());
     let (to, from) = (End::new()?, [End::new()?, End::new()?]);
@@ -158,7 +161,7 @@ impl Drop for Running { fn drop(&mut self) { let _ = self.child.kill(); let _ = 
 // ---- the other side ----
 fn number(r: &mut impl Read) -> Option<usize> { let mut b = [0u8; 4]; r.read_exact(&mut b).ok()?; Some(u32::from_le_bytes(b) as usize) }
 fn piece(r: &mut impl Read, n: usize) -> Option<Vec<u8>> { let mut v = vec![]; (r.take(n as u64).read_to_end(&mut v).ok()? == n).then_some(v) }
-fn told(r: &mut impl Read) -> Option<(Program, Vec<String>, bool)> {
+fn told(r: &mut impl Read) -> Option<(Program, Vec<String>, bool, Vec<u16>)> {
     let n = number(r)?;
     let b = piece(r, n)?;
     let mut b = &b[..];
@@ -166,16 +169,18 @@ fn told(r: &mut impl Read) -> Option<(Program, Vec<String>, bool)> {
     let mut first = list()?.into_iter();
     let prog = Program { path: first.next()?, cwd: first.next()?, who: first.next()?, tty: first.next()?, me: first.next()?.split(' ').map(|x| x.parse().ok()).collect::<Option<Vec<u64>>>()?.try_into().ok()?, open: first.next()?, more: list()?, args: list()?, env: list()?, names: list()?, libs: list()? };
     let blocked = first.next().is_some_and(|v| v == "1");
-    Some((prog, list()?, blocked))
+    let fports = first.next().map(|s| s.split(',').filter_map(|x| x.parse::<u16>().ok()).collect()).unwrap_or_default();
+    Some((prog, list()?, blocked, fports))
 }
 /// Be the program: does not come back.
-pub fn be(m: impl FnOnce(&[String], bool) -> Result<tinydroid_core::machine::Machine, String>) -> Result<(), String> {
+pub fn be(m: impl FnOnce(&[String], bool, &[u16]) -> Result<tinydroid_core::machine::Machine, String>) -> Result<(), String> {
     use tinydroid_core::{a64::child, vfs::{FKind, Far, OpenFile}};
     use std::{cell::RefCell, rc::Rc};
     let mut r = std::io::stdin();
-    let (p, lent, blocked) = told(&mut r).ok_or("nobody says what to run")?;
+    let (p, lent, blocked, fports) = told(&mut r).ok_or("nobody says what to run")?;
     set_blocked(blocked);
-    let mut m = m(&lent, blocked)?;
+    set_forbid_ports(&fports);
+    let mut m = m(&lent, blocked, &fports)?;
     *LENT.lock().unwrap() = lent;
     sock::door();
     // as on Linux: whoever writes more than that waits for a reader, and hears if there is none

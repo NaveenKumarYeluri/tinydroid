@@ -8,7 +8,7 @@ const EAGAIN: i32 = 11;
 const EINPROGRESS: i32 = 115;
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum St { New, Connecting, Asking(usize), Open, Dead(i32) }
-struct S { fd: Sock, udp: bool, st: St, to: At, req: Vec<u8>, ans: Vec<u8>, /* datagrams: its address within the device, may others have it too, and what came from there */ at: Option<At>, share: bool, mail: VecDeque<(At, Vec<u8>)>, /* and the socket of the computer is connected, too */ out: bool }
+struct S { fd: Sock, udp: bool, st: St, to: At, req: Vec<u8>, ans: Vec<u8>, /* datagrams: its address within the device, may others have it too, and what came from there */ at: Option<At>, share: bool, mail: VecDeque<(At, Vec<u8>)>, mail_bytes: usize, /* and the socket of the computer is connected, too */ out: bool }
 /// Datagrams that nobody fetches are lost, as with a kernel that has no room for more
 const ROOM: usize = 212_992;
 /// The computer, as it is called in the emulator of Android Studio: apps under development have this address of their server in their settings. 127.0.0.1 is the
@@ -22,33 +22,60 @@ fn inside(from: At, asks: Option<[u8; 4]>) -> [u8; 4] { if from.0[0] != 127 { fr
 /// The address in the name under which name servers have the name of an address: 4.3.2.1.in-addr.arpa
 pub fn back(h: &str) -> Option<[u8; 4]> { let mut a = h.strip_suffix(".in-addr.arpa")?.parse::<std::net::Ipv4Addr>().ok()?.octets(); a.reverse(); Some(a) }
 type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8>>>>>>;
+/// Only hostnames/literals safe to pass to DNS and an HTTP proxy CONNECT line.
+fn safe_host(h: &str) -> bool {
+    !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'[' | b']' | b':'))
+}
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, /* blocked for the app in front, by its own setting */ pub blocked: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, /* blocked for the app in front, by its own setting */ pub blocked: bool, pub proxy: Option<(String, u16)>, blocked_ports: Vec<u16>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
-        let proxy = proxy.and_then(|p| { let p = p.trim_start_matches("http://").trim_end_matches('/'); let (h, n) = p.rsplit_once(':')?; Some((h.rsplit('@').next()?.to_string(), n.parse().ok()?)) });
+        let proxy = proxy.and_then(|p| {
+            let p = p.trim().trim_end_matches('/');
+            let rest = if let Some(r) = p.strip_prefix("http://") { r }
+                else if p.contains("://") { eprintln!("proxy: only http:// proxies are supported, ignoring {p:?}"); return None; }
+                else { p };
+            if rest.contains('@') { eprintln!("proxy: proxy credentials are not supported, ignoring proxy"); return None; }
+            let (h, n) = rest.rsplit_once(':')?;
+            if !safe_host(h) { eprintln!("proxy: invalid host {h:?}, ignoring proxy"); return None; }
+            Some((h.to_string(), n.parse().ok()?))
+        });
         Net { on, proxy, ..Default::default() }
+    }
+    pub fn forbid_port(&mut self, port: u16) {
+        if port != 0 && !self.blocked_ports.contains(&port) { self.blocked_ports.push(port); }
     }
     pub fn set_blocked(&mut self, on: bool) { self.blocked = on; }
     pub fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         if h == "localhost" { return Ok(vec![SELF.into()]); }
         if !self.on || self.blocked { return Err(2); }
+        if !safe_host(h) { return Err(2); }
         if let Some([a, b, c, d]) = back(h) {
             if self.proxy.is_some() { return self.names.get(((c as usize) << 8 | d as usize).wrapping_sub(1)).filter(|_| (a, b) == (198, 18)).map(|n| vec![n.clone().into_bytes()]).ok_or(2); }
             // (nobody outside knows this network)
             if [a, b, c] == WLAN[..3] { return Err(2); }
         }
         self.busy();
-        if self.proxy.is_some() { let i = self.names.iter().position(|n| n == h).unwrap_or_else(|| { self.names.push(h.into()); self.names.len() - 1 }) + 1; return Ok(vec![vec![198, 18, (i >> 8) as u8, i as u8]]); }
+        if self.proxy.is_some() {
+            let i = match self.names.iter().position(|n| n == h) {
+                Some(idx) => idx + 1,
+                None => {
+                    if self.names.len() >= 65_534 { return Err(2); }
+                    self.names.push(h.into());
+                    self.names.len()
+                }
+            };
+            return Ok(vec![vec![198, 18, (i >> 8) as u8, i as u8]]);
+        }
         sock::answers();
-        let mut d = self.dns.lock().unwrap();
+        let mut d = self.dns.lock().unwrap_or_else(|e| e.into_inner());
         match d.get(h) {
             Some(Some(v)) => { let v = v.clone(); d.remove(h); if v.is_empty() { Err(2) } else { Ok(v) } }
             Some(None) => Err(EAGAIN),
             // the answer may come at once, and wants to write down what it is
-            None => { d.insert(h.into(), None); drop(d); let (n, t) = (h.to_string(), self.dns.clone()); sock::lookup(h, move |r| { t.lock().unwrap().insert(n, Some(r)); }); Err(EAGAIN) }
+            None => { d.insert(h.into(), None); drop(d); let (n, t) = (h.to_string(), self.dns.clone()); sock::lookup(h, move |r| { t.lock().unwrap_or_else(|e| e.into_inner()).insert(n, Some(r)); }); Err(EAGAIN) }
         }
     }
     /// Whom the computer asks for names. (With a proxy nobody here asks for any.)
@@ -64,7 +91,7 @@ impl Net {
     pub fn socket(&mut self, ty: i32) -> Result<i32, i32> {
         let udp = ty & 15 == 2;
         let fd = sock::open(udp)?;
-        let s = S { fd, udp, st: St::New, to: ([0; 4], 0), req: vec![], ans: vec![], at: None, share: false, mail: VecDeque::new(), out: false };
+        let s = S { fd, udp, st: St::New, to: ([0; 4], 0), req: vec![], ans: vec![], at: None, share: false, mail: VecDeque::new(), mail_bytes: 0, out: false };
         let i = self.s.iter().position(|x| x.is_none()).unwrap_or_else(|| { self.s.push(None); self.s.len() - 1 });
         self.s[i] = Some(s);
         Ok(i as i32)
@@ -88,6 +115,7 @@ impl Net {
         self.busy();
         if self.s(h)?.udp { self.known(h)?; }
         let there = self.way(ip);
+        if there == [127, 0, 0, 1] && self.blocked_ports.contains(&port) { return Err(111); }
         let s = self.s(h)?;
         // a socket for datagrams may choose another one at any time
         if s.udp { s.st = St::New; }
@@ -96,7 +124,12 @@ impl Net {
             let ip = there;
             let a = match (&proxy, &name) {
                 (Some(_), None) if s.udp => return Err(101),
-                (Some((p, n)), _) if ip != [127, 0, 0, 1] => { let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3])); s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n\r\n").into_bytes(); (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n) }
+                (Some((p, n)), _) if ip != [127, 0, 0, 1] => {
+                    let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
+                    if !safe_host(&to) { return Err(101); }
+                    s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n\r\n").into_bytes();
+                    (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n)
+                }
                 _ => (ip, port),
             };
             s.out = s.udp;
@@ -121,7 +154,11 @@ impl Net {
         self.busy();
         // others in the device can answer to it, too
         if udp { self.known(h)?; }
-        if let (Some(_), Some((ip, p))) = (to, at) { let to = (self.way(ip), p); return sock::send_to(self.s(h)?.fd, b, to); }
+        if let (Some(_), Some((ip, p))) = (to, at) {
+            let to = (self.way(ip), p);
+            if to.0 == [127, 0, 0, 1] && self.blocked_ports.contains(&to.1) { return Err(111); }
+            return sock::send_to(self.s(h)?.fd, b, to);
+        }
         let s = self.s(h)?;
         s.go();
         match s.st { St::Open => sock::send(s.fd, b), St::Dead(e) => Err(e), St::New => Err(107), _ => Err(EAGAIN) }
@@ -129,7 +166,7 @@ impl Net {
     pub fn recv(&mut self, h: i32, b: &mut [u8], peek: bool) -> Result<(usize, Option<(Vec<u8>, u16)>), i32> {
         let asks = self.asks;
         let s = self.s(h)?;
-        if let Some((from, d)) = if peek { s.mail.front().cloned() } else { s.mail.pop_front() } { let n = d.len().min(b.len()); b[..n].copy_from_slice(&d[..n]); return Ok((n, Some((seen(from.0), from.1)))); }
+        if let Some((from, d)) = if peek { s.mail.front().cloned() } else { let m = s.mail.pop_front(); if let Some((_, ref d)) = m { s.mail_bytes = s.mail_bytes.saturating_sub(d.len() + 256); } m } { let n = d.len().min(b.len()); b[..n].copy_from_slice(&d[..n]); return Ok((n, Some((seen(from.0), from.1)))); }
         s.go();
         if !s.udp { match s.st { St::Open => {} St::Dead(e) => return Err(e), St::New => return Err(107), _ => return Err(EAGAIN) } }
         let (n, a) = sock::recv(s.fd, b, peek)?;
@@ -190,7 +227,7 @@ impl Net {
         let Some(s) = self.box_of(to).and_then(|i| self.s[i].as_mut()) else { return Ok(b.len()) };
         // who is connected hears only the other side
         let hears = s.st != St::Open || s.to == from;
-        if hears && s.mail.iter().map(|m| m.1.len() + 256).sum::<usize>() + b.len() <= ROOM { s.mail.push_back((from, b.to_vec())); self.rang = true; }
+        if hears && s.mail_bytes + b.len() <= ROOM { s.mail_bytes += b.len() + 256; s.mail.push_back((from, b.to_vec())); self.rang = true; }
         Ok(b.len())
     }
     pub fn shut(&mut self, h: i32, how: i32) { if let Ok(s) = self.s(h) { sock::shut(s.fd, how); } }
@@ -207,11 +244,30 @@ impl S {
         }
         while let St::Asking(n) = self.st {
             if n < self.req.len() { match sock::send(self.fd, &self.req[n..]) { Ok(k) => { self.st = St::Asking(n + k); continue; } Err(EAGAIN) => return, Err(e) => { self.st = St::Dead(e); return; } } }
-            // the answer ends with an empty line; not a byte more may be taken
-            let mut b = [0u8; 1];
-            match sock::recv(self.fd, &mut b, false).map(|r| r.0) {
-                Ok(1) => { self.ans.push(b[0]); if self.ans.ends_with(b"\r\n\r\n") { self.st = if self.ans.get(9..12) == Some(b"200") { St::Open } else { St::Dead(111) }; } else if self.ans.len() > 8192 { self.st = St::Dead(111); } }
-                Ok(_) => self.st = St::Dead(104),
+            // the answer ends with an empty line; peek first so not a byte more is taken
+            let mut b = [0u8; 256];
+            match sock::recv(self.fd, &mut b, true).map(|r| r.0) {
+                Ok(0) => self.st = St::Dead(104),
+                Ok(k) => {
+                    let old = self.ans.len();
+                    let mut tmp = self.ans.clone();
+                    tmp.extend_from_slice(&b[..k]);
+                    if let Some(pos) = tmp.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let take = (pos + 4).saturating_sub(old).min(k);
+                        let _ = sock::recv(self.fd, &mut b[..take], false);
+                        self.ans.extend_from_slice(&b[..take]);
+                        self.st = if self.ans.get(9..12) == Some(b"200") { St::Open } else { St::Dead(111) };
+                    } else if tmp.len() > 8192 {
+                        self.st = St::Dead(111);
+                    } else {
+                        match sock::recv(self.fd, &mut b[..k], false).map(|r| r.0) {
+                            Ok(n) if n > 0 => self.ans.extend_from_slice(&b[..n]),
+                            Ok(_) => self.st = St::Dead(104),
+                            Err(EAGAIN) => return,
+                            Err(e) => self.st = St::Dead(e),
+                        }
+                    }
+                }
                 Err(EAGAIN) => return,
                 Err(e) => self.st = St::Dead(e),
             }
@@ -237,6 +293,13 @@ mod tests {
         assert_eq!(Net::new(false, None).servers(), "");
         let mut b = Net::new(true, None); b.set_blocked(true);
         assert_eq!((b.resolve("example.org"), b.servers(), b.connect(0, &[1, 1, 1, 1], 80)), (Err(2), String::new(), Err(101)));
+        // hostnames with control chars/CRLF are rejected, and forbidden loopback ports refuse connections
+        assert!(!safe_host("evil.example\r\nX-Inject: 1"));
+        assert!(Net::new(true, Some("https://127.0.0.1:8080".into())).proxy.is_none());
+        assert!(Net::new(true, Some("http://u:p@127.0.0.1:8080".into())).proxy.is_none());
+        let mut f = Net::new(true, None);
+        f.forbid_port(5555);
+        assert_eq!(f.connect(0, &COMPUTER, 5555), Err(111));
         for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
     }
 }

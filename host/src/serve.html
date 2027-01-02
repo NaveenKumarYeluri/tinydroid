@@ -26,7 +26,7 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
 function open() {
   ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => ac && say('sound');
   ws.onclose = () => { $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
-  ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4, 2048), '_blank', 'noopener'); });
+  ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url ')) { const u = e.data.slice(4, 2048); if (/^https?:\/\/[^\s\x00-\x1f\x7f]+$/i.test(u) && confirm(`[[An app wants to open this page in the browser:]]\n\n` + u.slice(0, 300))) window.open(u, '_blank', 'noopener'); } });
   ws.onmessage = e => {
     if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'fps') $('f').value = v; else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)

@@ -26,12 +26,13 @@ pub struct Serve { l: TcpListener, c: Option<Client>, pending: Vec<(Client, Inst
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: Option<std::fs::File>, part: String, dir: String, name: String, left: u64, active: bool }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, bad: bool, answered: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, out_at: usize, busy: u32, new: bool, bad: bool, answered: bool }
 /// Limits for anything that comes from outside this program
 const MAX_HEAD: usize = 16 << 10;
 const MAX_INP: usize = 2 << 20;
 const MAX_OUT: usize = 32 << 20;
 const MAX_FRAME: usize = 1 << 20;
+const MAX_UPLOAD: u64 = 2 << 30;
 const MAX_PENDING: usize = 8;
 const PENDING_TIME: Duration = Duration::from_secs(5);
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
@@ -56,11 +57,12 @@ fn local_host(h: &str) -> bool {
     matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, bad: false, answered: false } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], out_at: 0, busy: 0, new: true, bad: false, answered: false } }
+    fn out_len(&self) -> usize { self.out.len() - self.out_at }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
-        if self.bad || self.out.len().saturating_add(d.len()).saturating_add(10) > MAX_OUT { self.bad = true; return; }
+        if self.bad || self.out_len().saturating_add(d.len()).saturating_add(10) > MAX_OUT { self.bad = true; return; }
         self.out.push(if last { 0x80 } else { 0 } | op);
         match d.len() { n if n < 126 => self.out.push(n as u8), n if n < 65536 => { self.out.push(126); self.out.extend((n as u16).to_be_bytes()); } n => { self.out.push(127); self.out.extend((n as u64).to_be_bytes()); } }
         self.out.extend_from_slice(d);
@@ -86,7 +88,19 @@ impl Client {
                 Err(_) => return false,
             }
         }
-        while !self.out.is_empty() { match sock::send(h, &self.out) { Ok(0) => return false, Ok(n) => { self.out.drain(..n); } Err(11) => break, Err(4) => {} Err(_) => return false } }
+        while self.out_at < self.out.len() {
+            match sock::send(h, &self.out[self.out_at..]) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    self.out_at += n;
+                    if self.out_at == self.out.len() { self.out.clear(); self.out_at = 0; }
+                    else if self.out_at > 64 << 10 && self.out_at * 2 >= self.out.len() { self.out.drain(..self.out_at); self.out_at = 0; }
+                }
+                Err(11) => break,
+                Err(4) => {}
+                Err(_) => return false,
+            }
+        }
         !self.bad
     }
     /// Answers plain requests and turns one into a web socket.
@@ -119,7 +133,7 @@ impl Client {
             self.up = true;
         } else {
             let (st, b) = if local && (first == "GET / HTTP/1.1" || first == "GET / HTTP/1.0") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
-            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{b}", b.len()).bytes());
+            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ws://localhost:* ws://127.0.0.1:* ws://[::1]:*; img-src 'self' data: blob:; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{b}", b.len()).bytes());
             self.answered = true;
         }
         true
@@ -162,7 +176,8 @@ impl Drop for Gift {
 }
 impl Gift {
     fn new(data: &str, size: u64, name: &str) -> Option<Gift> {
-        let n: String = name.chars().map(|c| if c < ' ' || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+        if size > MAX_UPLOAD { return None; }
+        let n: String = name.chars().map(|c| if c < ' ' || c == '\x7f' || "/\\:*?\"<>|".contains(c) || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}') { '_' } else { c }).collect();
         let n = n.trim().trim_end_matches(['.', ' ']).trim_start_matches('.').to_string();
         if n.is_empty() || n.len() > 200 || reserved(&n) { return None; }
         let dir = format!("{data}/{}", if [".apk", ".xapk", ".apks", ".apkm"].iter().any(|x| n.to_lowercase().ends_with(x)) { "data/app" } else { "storage/emulated/0/Download" });
@@ -194,8 +209,9 @@ impl Gift {
 }
 impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, pending: vec![], data: String::new(), open: None }) }
+    pub fn port(&self) -> Option<u16> { self.l.local_addr().ok().map(|a| a.port()) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
-    pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
+    pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out_len() == 0 { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
     pub fn resume(s: &str) -> Option<Serve> {
         let v: Vec<&str> = s.split(',').collect();
         if v.is_empty() || v.len() > 3 || v.len() == 2 || v.len() == 3 && !matches!(v[2], "0" | "1") { return None; }
@@ -218,8 +234,8 @@ impl Serve {
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
         l.push((raw(&self.l), false));
-        for (n, _) in &self.pending { l.push((raw(&n.s), !n.out.is_empty())); }
-        if let Some(c) = &self.c { l.push((raw(&c.s), !c.out.is_empty())); }
+        for (n, _) in &self.pending { l.push((raw(&n.s), n.out_len() > 0)); }
+        if let Some(c) = &self.c { l.push((raw(&c.s), c.out_len() > 0)); }
         crate::os::sock::wait(&l, ns);
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
@@ -227,7 +243,7 @@ impl Serve {
     pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.
     pub fn hear(&mut self, pcm: &[i16]) {
-        if let Some(c) = &mut self.c { if c.out.len() < 400_000 { let mut o = vec![0u8; 4]; o.extend(pcm.iter().flat_map(|v| v.to_le_bytes())); c.send(2, &o); c.flow(); } }
+        if let Some(c) = &mut self.c { if c.out_len() < 400_000 { let mut o = vec![0u8; 4]; o.extend(pcm.iter().flat_map(|v| v.to_le_bytes())); c.send(2, &o); c.flow(); } }
     }
     /// Input in, pixels out.
     pub fn pump(&mut self, m: &mut Machine) {
@@ -247,7 +263,7 @@ impl Serve {
                     if n.inp.windows(4).any(|w| w == b"\r\n\r\n") { ok = n.hello(); }
                     else if n.inp.len() >= MAX_HEAD { ok = false; }
                 }
-                if !ok || *deadline <= now { 0 } else if n.up { 1 } else if n.answered && n.out.is_empty() { 0 } else { 2 }
+                if !ok || *deadline <= now { 0 } else if n.up { 1 } else if n.answered && n.out_len() == 0 { 0 } else { 2 }
             };
             match action {
                 0 => { pending.remove(i); }
@@ -286,7 +302,7 @@ impl Serve {
         if !ok || c.bad { self.c = None; }
     }
     /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
-    pub fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
+    pub fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out_len() == 0) }
     /// New lines, as runs of equal pixels and of others
     pub fn show(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) {
         let c = match &mut self.c { Some(c) => c, None => return };
@@ -299,11 +315,15 @@ impl Serve {
             for (x, v) in row.iter_mut().enumerate() { *v = if short { tinydroid_core::gfx::paint::from565(l[x * 2] as u32 | (l[x * 2 + 1] as u32) << 8) } else { u32::from_le_bytes(l[x * 4..x * 4 + 4].try_into().unwrap()) | 0xff00_0000 }; }
             let mut i = 0;
             while i < row.len() {
-                let run = |i: usize| row[i..].iter().take_while(|v| **v == row[i]).count();
-                let k = run(i);
+                let run = |j: usize| row[j..].iter().take_while(|v| **v == row[j]).count();
+                let mut k = run(i);
                 if k >= 3 { o.extend((k as u32).to_le_bytes()); o.extend(row[i].to_le_bytes()); i += k; continue; }
                 let a = i;
-                while i < row.len() && i - a < 0xffff { let k = run(i); if k >= 3 { break; } i += k; }
+                while i < row.len() && i - a < 0xffff {
+                    if k >= 3 { break; }
+                    i += k;
+                    if i < row.len() { k = run(i); }
+                }
                 o.extend((0x8000_0000 | (i - a) as u32).to_le_bytes());
                 for v in &row[a..i] { o.extend(v.to_le_bytes()); }
             }
@@ -311,7 +331,7 @@ impl Serve {
         c.piece(if part.t == all.t { 2 } else { 0 }, &o, part.b == all.b);
         if part.b == all.b { c.busy += 1; }
         // what the system does not take at once would have to stay here: rather wait a moment
-        for _ in 0..50 { if !c.flow() || c.out.len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
-        if c.out.is_empty() { c.out = vec![]; }
+        for _ in 0..50 { if !c.flow() || c.out_len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
+        if c.out.is_empty() { c.out = vec![]; c.out_at = 0; }
     }
 }

@@ -199,6 +199,10 @@ fn netlog(data: &str, pkg: &str, kind: &str, what: &str) {
     let _ = std::fs::write(&path, lines.join("\n") + "\n");
 }
 fn ip_text(ip: &[u8]) -> String { if ip.len() == 4 { format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]) } else { ip.iter().map(|b| format!("{b:02x}")).collect() } }
+/// Allow only plain http:// or https:// URLs without whitespace or control characters.
+fn safe_http_url(u: &str) -> bool {
+    (u.starts_with("http://") || u.starts_with("https://")) && !u.chars().any(|c| c.is_control() || c.is_whitespace())
+}
 /// An address from an app is passed to the page in a bounded form, at most 2048 bytes and on a character boundary.
 fn capped_url(s: &str) -> &str {
     const MAX: usize = 2048;
@@ -499,9 +503,10 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         v
     });
     if o.program {
-        return prog::be(|lent, blocked| {
+        return prog::be(|lent, blocked, fports| {
             let mut n = net::Net::new(o.cfg.net && !blocked, o.proxy.clone());
             n.set_blocked(blocked);
+            for &p in fports { n.forbid_port(p); }
             if blocked { o.cfg.props.push(("tinydroid.netblocked".into(), "true".into())); }
             let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: n, sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
             let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
@@ -529,9 +534,15 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let t0 = std::time::Instant::now() - std::time::Duration::from_secs_f64(o.age);
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
+    let mut forbid_ports = Vec::new();
+    if let Some(p) = page.as_ref().and_then(|w| w.port()) { forbid_ports.push(p); }
+    if let Some(p) = o.adb { forbid_ports.push(p); }
+    prog::set_forbid_ports(&forbid_ports);
     let page = page.map(|mut w| { w.data = o.data.clone(); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     let view = match &page { Some(w) => View::Page(w.clone(), (o.cfg.w, o.cfg.h)), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
-    let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
+    let mut host_net = net::Net::new(o.cfg.net, o.proxy.clone());
+    for &p in &forbid_ports { host_net.forbid_port(p); }
+    let host = Box::new(H { data: o.data.clone(), pkg: String::new(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: host_net, sound: sound.clone(), view, fonts: Default::default() });
     let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
     if !o.share.is_empty() { if let Err(e) = fs.share(&o.share) { eprintln!("--share: {e}"); } }
     let mut guest = String::new();
@@ -633,7 +644,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             link::turn(&mut m, &o.data);
             one::look(&mut m);
             for e in m.events() {
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("url http") => { w.borrow_mut().tell(capped_url(&s)); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "network" => { become_(&guest, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("url ") && safe_http_url(&s[4..]) => { w.borrow_mut().tell(capped_url(&s)); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "network" => { become_(&guest, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); } Event::Other(s) if s == "pick" => { let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() { become_("", "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); }
@@ -1069,7 +1080,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Other(s) if s.starts_with("caret ") => { let v: Vec<i32> = s.split(' ').filter_map(|n| n.parse().ok()).collect(); if let [l, t, r, b] = v[..] { w::caret(l, t, r, b); } }
                 Event::Other(s) if s.starts_with("chosen ") => w::chosen(match &s[7..] { "on" => 1, "off" => 2, _ => 0 }),
                 Event::Other(s) if s.starts_with("reveal ") => if let Some(p) = outside(&o.data, &o.share, &s[7..]) { w::explore(&p) },
-                Event::Other(s) if s.starts_with("url http") => { let u = capped_url(&s[4..]); if w::yes(&format!("{}\n\n{}", tr!("An app wants to open this page in the browser:"), u.chars().take(300).collect::<String>())) { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); } }
+                Event::Other(s) if s.starts_with("url ") && safe_http_url(&s[4..]) => { let u = capped_url(&s[4..]); if w::yes(&format!("{}\n\n{}", tr!("An app wants to open this page in the browser:"), u.chars().take(300).collect::<String>())) { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); } }
                 Event::Other(s) if s.starts_with("language ") => w::bar_changed(),
                 _ => {}
             }
