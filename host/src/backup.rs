@@ -17,6 +17,91 @@ const UNPACK_MAX: u64 = 256 << 20;
 const COMP_MAX: u64 = 64 << 20;
 /// Cap on total extracted bytes across an entire archive (zip-bomb mitigation).
 const TOTAL_UNPACK_MAX: u64 = 8 << 30;
+/// Authenticated encrypted backup envelope: magic(5) + iter(4 LE) + salt(16) + nonce(12) + tag(16) + ciphertext.
+const ENC_MAGIC: &[u8; 5] = b"TDBK\x01";
+const ENC_HDR: usize = 5 + 4 + 16 + 12;
+const ENC_OVERHEAD: usize = ENC_HDR + 16;
+const ENC_ITER: u32 = 100_000;
+const ENC_ITER_MAX: u32 = 2_000_000;
+const ENC_MAX: u64 = 512 << 20;
+
+fn pbkdf2_sha256(password: &[u8], salt: &[u8], iter: u32) -> [u8; 32] {
+    use tinydroid_core::crypto::{Hmac, SHA256};
+    let mut h = Hmac::new(SHA256, password);
+    h.update(salt);
+    h.update(&1u32.to_be_bytes());
+    let mut u = h.finish();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&u[..32]);
+    for _ in 1..iter {
+        let mut h = Hmac::new(SHA256, password);
+        h.update(&u);
+        u = h.finish();
+        for (o, b) in out.iter_mut().zip(&u[..32]) { *o ^= *b; }
+    }
+    out
+}
+
+fn encrypt_file(plain_path: &Path, out: &str, password: &str) -> Result<(), String> {
+    if password.is_empty() { return Err("backup password must not be empty".into()); }
+    let len = fs::metadata(plain_path).map_err(|e| format!("{}: {e}", plain_path.display()))?.len();
+    if len > ENC_MAX { return Err(format!("encrypted backup is limited to {} MiB; omit password for larger backups", ENC_MAX >> 20)); }
+    let mut buf = fs::read(plain_path).map_err(|e| format!("{}: {e}", plain_path.display()))?;
+    let mut salt = [0u8; 16];
+    let mut nonce = [0u8; 12];
+    crate::os::random(&mut salt);
+    crate::os::random(&mut nonce);
+    let mut hdr = Vec::with_capacity(ENC_HDR);
+    hdr.extend_from_slice(ENC_MAGIC);
+    hdr.extend_from_slice(&ENC_ITER.to_le_bytes());
+    hdr.extend_from_slice(&salt);
+    hdr.extend_from_slice(&nonce);
+    let key = pbkdf2_sha256(password.as_bytes(), &salt, ENC_ITER);
+    let tag = tinydroid_core::crypto::Aes::new(&key).gcm(&nonce, &hdr, &mut buf, true);
+    let out_p = Path::new(out);
+    let parent = out_p.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let leaf = out_p.file_name().and_then(|n| n.to_str()).unwrap_or("backup");
+    let tmp = tmp_path(parent, leaf);
+    let write_res = (|| -> io::Result<()> {
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(&hdr)?;
+        f.write_all(&tag)?;
+        f.write_all(&buf)?;
+        f.flush()
+    })();
+    if let Err(e) = write_res { let _ = fs::remove_file(&tmp); return Err(format!("{out}: {e}")); }
+    if let Err(e) = fs::rename(&tmp, out_p) { let _ = fs::remove_file(&tmp); return Err(format!("{out}: {e}")); }
+    Ok(())
+}
+
+fn decrypt_if_needed(f: &mut File, len: u64, input: &str, password: Option<&str>) -> Result<Option<Vec<u8>>, String> {
+    if len < ENC_MAGIC.len() as u64 { return Ok(None); }
+    let mut magic = [0u8; 5];
+    f.seek(SeekFrom::Start(0)).map_err(ioe)?;
+    f.read_exact(&mut magic).map_err(ioe)?;
+    if &magic != ENC_MAGIC { return Ok(None); }
+    let pw = password.filter(|p| !p.is_empty()).ok_or_else(|| format!("{input}: backup is encrypted; pass --password PASS or set TINYDROID_BACKUP_PASSWORD"))?;
+    if len < ENC_OVERHEAD as u64 || len - ENC_OVERHEAD as u64 > ENC_MAX {
+        return Err(format!("{input}: damaged or oversized encrypted backup"));
+    }
+    let mut hdr = [0u8; ENC_HDR];
+    hdr[..5].copy_from_slice(&magic);
+    f.read_exact(&mut hdr[5..]).map_err(|_| format!("{input}: truncated encrypted backup header"))?;
+    let iter = u32::from_le_bytes([hdr[5], hdr[6], hdr[7], hdr[8]]);
+    if iter == 0 || iter > ENC_ITER_MAX { return Err(format!("{input}: invalid encryption iteration count")); }
+    let salt: [u8; 16] = hdr[9..25].try_into().unwrap();
+    let nonce: [u8; 12] = hdr[25..37].try_into().unwrap();
+    let mut tag = [0u8; 16];
+    f.read_exact(&mut tag).map_err(|_| format!("{input}: truncated encrypted backup tag"))?;
+    let mut ct = vec![0u8; (len - ENC_OVERHEAD as u64) as usize];
+    f.read_exact(&mut ct).map_err(|_| format!("{input}: truncated encrypted backup payload"))?;
+    let key = pbkdf2_sha256(pw.as_bytes(), &salt, iter);
+    let got = tinydroid_core::crypto::Aes::new(&key).gcm(&nonce, &hdr, &mut ct, false);
+    if !tinydroid_core::crypto::ct_eq(&got, &tag) {
+        return Err(format!("{input}: wrong password or corrupted encrypted backup"));
+    }
+    Ok(Some(ct))
+}
 
 const CRC_TABLE: [u32; 256] = {
     let mut t = [0u32; 256];
@@ -91,10 +176,17 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>, out_abs:
     Ok(())
 }
 
-fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> Result<(), String> {
+fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str, password: Option<&str>) -> Result<(), String> {
+    let tmp_plain = password.map(|_| {
+        let p = Path::new(out);
+        let parent = p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+        let leaf = p.file_name().and_then(|n| n.to_str()).unwrap_or("backup");
+        tmp_path(parent, &format!("{leaf}.plain"))
+    });
+    let zip_out = tmp_plain.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| out.to_string());
     if entries.len() > 65534 { return Err("too many entries for a zip backup (65534 at most)".into()); }
     let (time, date) = dos(SystemTime::now());
-    let f = File::create(out).map_err(|e| format!("{out}: {e}"))?;
+    let f = File::create(&zip_out).map_err(|e| format!("{zip_out}: {e}"))?;
     let mut w = io::BufWriter::new(f);
     let mut central = Vec::new();
     let mut offset = 0u64;
@@ -162,18 +254,28 @@ fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> R
     w16(&mut w, count as u16).map_err(ioe)?; w16(&mut w, count as u16).map_err(ioe)?;
     w32(&mut w, central.len() as u32).map_err(ioe)?; w32(&mut w, cd_offset as u32).map_err(ioe)?; w16(&mut w, 0).map_err(ioe)?;
     w.flush().map_err(ioe)?;
-    println!("{label} {count} entries ({:.1} MB) to {out}", total as f64 / 1048576.0);
+    drop(w);
+    if let (Some(pw), Some(plain_p)) = (password, &tmp_plain) {
+        let res = encrypt_file(plain_p, out, pw);
+        let _ = fs::remove_file(plain_p);
+        res?;
+        println!("{label} {count} entries ({:.1} MB, encrypted) to {out}", total as f64 / 1048576.0);
+    } else {
+        println!("{label} {count} entries ({:.1} MB) to {out}", total as f64 / 1048576.0);
+    }
     Ok(())
 }
 
-pub fn save(data: &str, out: &str) -> Result<(), String> {
+pub fn save(data: &str, out: &str) -> Result<(), String> { save_with(data, out, None) }
+
+pub fn save_with(data: &str, out: &str, password: Option<&str>) -> Result<(), String> {
     let root = Path::new(data);
     if !root.is_dir() { return Err(format!("{data}: not a folder")); }
     let out_path = Path::new(out);
     let out_abs = std::path::absolute(out_path).ok();
     let mut entries = Vec::new();
     walk(root, "", &mut entries, &out_abs).map_err(|e| format!("{data}: {e}"))?;
-    write_zip(entries, out, "backed up")
+    write_zip(entries, out, "backed up", password)
 }
 
 fn add_tree(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>, seen: &mut std::collections::BTreeSet<String>) -> io::Result<()> {
@@ -196,7 +298,9 @@ fn valid_pkg(pkg: &str) -> bool {
 }
 
 /// Save one installed app: its APK or split folder, metadata and its data folders.
-pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> {
+pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> { save_app_with(data, pkg, out, None) }
+
+pub fn save_app_with(data: &str, pkg: &str, out: &str, password: Option<&str>) -> Result<(), String> {
     let root = Path::new(data);
     if !root.is_dir() { return Err(format!("{data}: not a folder")); }
     if !valid_pkg(pkg) { return Err(format!("{pkg:?}: bad package name")); }
@@ -244,7 +348,7 @@ pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> {
         add_tree(root, &rel, &mut entries, &mut seen).map_err(ioe)?;
     }
     if entries.is_empty() { return Err(format!("{pkg}: nothing found to export")); }
-    write_zip(entries, out, &format!("exported {pkg}"))
+    write_zip(entries, out, &format!("exported {pkg}"), password)
 }
 
 fn ioe(e: io::Error) -> String { e.to_string() }
@@ -294,7 +398,7 @@ fn tmp_path(parent: &Path, leaf: &str) -> PathBuf {
 struct CdEntry { name: String, parts: Vec<String>, dir: bool, method: u16, crc: u32, csize: u32, usize_: u32, data_off: u64 }
 
 /// Pre-validate the entire zip central directory and every local header before touching the data folder.
-fn parse_cd(f: &mut File, len: u64, input: &str) -> Result<Vec<CdEntry>, String> {
+fn parse_cd<R: Read + Seek>(f: &mut R, len: u64, input: &str) -> Result<Vec<CdEntry>, String> {
     if len < 22 { return Err(format!("{input}: not a zip archive")); }
     let tail_len = len.min(65557) as usize;
     f.seek(SeekFrom::Start(len - tail_len as u64)).map_err(ioe)?;
@@ -364,7 +468,7 @@ fn parse_cd(f: &mut File, len: u64, input: &str) -> Result<Vec<CdEntry>, String>
     Ok(entries)
 }
 
-fn read_entry(f: &mut File, e: &CdEntry) -> Result<Vec<u8>, String> {
+fn read_entry<R: Read + Seek>(f: &mut R, e: &CdEntry) -> Result<Vec<u8>, String> {
     f.seek(SeekFrom::Start(e.data_off)).map_err(ioe)?;
     if e.method == 0 {
         let mut out = vec![0u8; e.csize as usize];
@@ -385,7 +489,7 @@ fn read_entry(f: &mut File, e: &CdEntry) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn extract_entries(f: &mut File, entries: &[CdEntry], data: &str, label: &str) -> Result<(), String> {
+fn extract_entries<R: Read + Seek>(f: &mut R, entries: &[CdEntry], data: &str, label: &str) -> Result<(), String> {
     let root = Path::new(data);
     fs::create_dir_all(root).map_err(|e| format!("{data}: {e}"))?;
     let mut files = 0u64;
@@ -444,9 +548,17 @@ fn extract_entries(f: &mut File, entries: &[CdEntry], data: &str, label: &str) -
     Ok(())
 }
 
-pub fn restore(data: &str, input: &str) -> Result<(), String> {
+pub fn restore(data: &str, input: &str) -> Result<(), String> { restore_with(data, input, None) }
+
+pub fn restore_with(data: &str, input: &str, password: Option<&str>) -> Result<(), String> {
     let mut f = File::open(input).map_err(|e| format!("{input}: {e}"))?;
     let len = f.metadata().map_err(|e| format!("{input}: {e}"))?.len();
+    if let Some(plain) = decrypt_if_needed(&mut f, len, input, password)? {
+        let plen = plain.len() as u64;
+        let mut cur = io::Cursor::new(plain);
+        let entries = parse_cd(&mut cur, plen, input)?;
+        return extract_entries(&mut cur, &entries, data, "restored");
+    }
     let entries = parse_cd(&mut f, len, input)?;
     extract_entries(&mut f, &entries, data, "restored")
 }
@@ -456,16 +568,27 @@ fn within_prefix(clean: &str, prefix: &str) -> bool {
 }
 
 /// Restore one exported app archive, ensuring every entry belongs strictly to that single package.
-pub fn restore_app(data: &str, input: &str) -> Result<(), String> {
+pub fn restore_app(data: &str, input: &str) -> Result<(), String> { restore_app_with(data, input, None) }
+
+pub fn restore_app_with(data: &str, input: &str, password: Option<&str>) -> Result<(), String> {
     let mut f = File::open(input).map_err(|e| format!("{input}: {e}"))?;
     let len = f.metadata().map_err(|e| format!("{input}: {e}"))?.len();
-    let entries = parse_cd(&mut f, len, input)?;
+    if let Some(plain) = decrypt_if_needed(&mut f, len, input, password)? {
+        let plen = plain.len() as u64;
+        let mut cur = io::Cursor::new(plain);
+        return restore_app_reader(&mut cur, plen, data, input);
+    }
+    restore_app_reader(&mut f, len, data, input)
+}
+
+fn restore_app_reader<R: Read + Seek>(f: &mut R, len: u64, data: &str, input: &str) -> Result<(), String> {
+    let entries = parse_cd(f, len, input)?;
     let metas: Vec<&CdEntry> = entries.iter().filter(|e| !e.dir && e.name.starts_with("data/system/apps/") && e.name.ends_with(".txt") && e.name["data/system/apps/".len()..].chars().all(|c| c != '/')).collect();
     if metas.len() != 1 { return Err(format!("{input}: expected exactly one app metadata file for --import-app")); }
     let meta = metas[0];
     let key = &meta.name["data/system/apps/".len()..meta.name.len() - 4];
     if key.is_empty() || key.starts_with("system-") { return Err(format!("{input}: invalid app metadata key {key:?}")); }
-    let raw = read_entry(&mut f, meta)?;
+    let raw = read_entry(f, meta)?;
     let txt = std::str::from_utf8(&raw).map_err(|_| format!("{input}: app metadata is not UTF-8"))?;
     let pkg = txt.lines().nth(1).unwrap_or("");
     if !valid_pkg(pkg) { return Err(format!("{input}: invalid package name {pkg:?}")); }
@@ -487,7 +610,7 @@ pub fn restore_app(data: &str, input: &str) -> Result<(), String> {
         };
         if !ok { return Err(format!("{input}: entry {:?} does not belong to app {pkg}", e.name)); }
     }
-    extract_entries(&mut f, &entries, data, &format!("imported {pkg}:"))
+    extract_entries(f, &entries, data, &format!("imported {pkg}:"))
 }
 
 #[cfg(test)]
@@ -529,6 +652,31 @@ mod tests {
         save(src.to_str().unwrap(), bad.to_str().unwrap()).unwrap();
         let dst2 = base.join("dst2");
         assert!(restore_app(dst2.to_str().unwrap(), bad.to_str().unwrap()).is_err());
+        assert!(!dst2.join("data/system/prefs").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn encrypted_backup_round_trip_and_tamper() {
+        let base = std::env::temp_dir().join(format!("tinydroid-enc-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let dst = base.join("dst");
+        fs::create_dir_all(src.join("data/system")).unwrap();
+        fs::write(src.join("data/system/prefs"), b"net=1\n").unwrap();
+        let enc = base.join("bak.tdbk");
+        save_with(src.to_str().unwrap(), enc.to_str().unwrap(), Some("s3cret!")).unwrap();
+        assert!(restore_with(dst.to_str().unwrap(), enc.to_str().unwrap(), None).is_err());
+        assert!(restore_with(dst.to_str().unwrap(), enc.to_str().unwrap(), Some("wrong")).is_err());
+        assert!(restore_with(dst.to_str().unwrap(), enc.to_str().unwrap(), Some("s3cret!")).is_ok());
+        assert_eq!(fs::read(dst.join("data/system/prefs")).unwrap(), b"net=1\n");
+
+        // Flip one byte in ciphertext and ensure authentication rejects it.
+        let mut raw = fs::read(&enc).unwrap();
+        let last = raw.len() - 1;
+        raw[last] ^= 0x01;
+        fs::write(&enc, raw).unwrap();
+        let dst2 = base.join("dst2");
+        assert!(restore_with(dst2.to_str().unwrap(), enc.to_str().unwrap(), Some("s3cret!")).is_err());
         assert!(!dst2.join("data/system/prefs").exists());
         let _ = fs::remove_dir_all(&base);
     }
