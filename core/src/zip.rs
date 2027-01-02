@@ -36,6 +36,8 @@ impl Zip {
     pub fn open(vm: &mut Vm, path: &str) -> Option<Zip> { let d = vm.ext.files.map_file(path)?; Zip::parse(d, path) }
     /// Where the list of entries ends
     fn end(d: &[u8]) -> Option<usize> { (d.len().saturating_sub(66000)..=d.len().checked_sub(22)?).rev().find(|e| rd32(d, *e) == 0x0605_4b50) }
+    /// Offset of the End of Central Directory record.
+    pub fn eocd_offset(&self) -> Option<usize> { Zip::end(self.data) }
     /// What people have to say about all of it
     pub fn comment(&self) -> &'static [u8] { Zip::end(self.data).and_then(|e| self.data.get(e + 22..e + 22 + rd16(self.data, e + 20) as usize)).unwrap_or(&[]) }
     pub fn parse(data: &'static [u8], path: &str) -> Option<Zip> {
