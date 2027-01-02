@@ -115,7 +115,10 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--block-net PACKAGE`, `--unblock-net PACKAGE` | block or allow network access for one app |
 | `--block-domain PACKAGE DOMAIN`, `--allow-domain PACKAGE DOMAIN`, `--unblock-domain PACKAGE DOMAIN` | manage per-app (or global `*`) domain deny/allow rules |
 | `--net-rules`, `--logs [N]` | list network/domain rules, or print recent blocked network attempts |
-| `--export-logs FILE` | save `netlog` to a file |
+| `--export-logs FILE`, `--clear-logs` | save `netlog` to a file, or clear recorded attempts |
+| `--export-rules FILE`, `--import-rules FILE` | export or import network and domain firewall rules |
+| `--clear-defaults` | clear saved "Always" default app handlers |
+| `--app-info PKG` | print metadata, disk use, network rules, and APK digest status for one app |
 | `--clear-app-data PKG`, `--rename-app PKG NAME` | clear an app's data folders (keeping the APK), or set a custom home-screen name |
 | `--set-pref KEY VALUE`, `--get-pref KEY` | set or read a Tinydroid preference in `prefs` |
 | `--dark`, `--light` | start in dark (night) mode or light mode for this run |

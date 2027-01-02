@@ -315,6 +315,10 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --net-rules      print per-app network blocks and domain rules
   --logs [N]       print the last N (default 50) blocked network attempts from netlog
   --export-logs FILE  save netlog to a file
+  --clear-logs     clear recorded blocked network attempts
+  --export-rules FILE  save network and domain rules to a file; --import-rules FILE loads them
+  --clear-defaults clear saved \"Always\" default app choices
+  --app-info PKG   print metadata, disk use, network rules, and APK digest status for PKG
   --clear-app-data PKG  delete an app's data folders while keeping the APK installed
   --rename-app PKG NAME  set a custom display name for an app on the home screen
   --set-pref KEY VALUE  set a Tinydroid preference in prefs (empty value clears it)
@@ -347,7 +351,7 @@ const HELP: &str = "  --version, -V    print version and the original authors
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] offline: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, report_json: bool, backup: Option<String>, restore: Option<String>, import_app: Option<String>, export_app: Option<(String, String)>, password: Option<String>, verify_apk: Option<String>, block_net: Option<String>, unblock_net: Option<String>, block_domain: Option<(String, String)>, allow_domain: Option<(String, String)>, unblock_domain: Option<(String, String)>, net_rules: bool, logs: Option<usize>, export_logs: Option<String>, clear_app_data: Option<String>, rename_app: Option<(String, String)>, set_pref: Option<(String, String)>, get_pref: Option<String>, install_app: Option<String>, remove_app: Option<String>, open_app: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] offline: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, shot: Option<String>, list: bool, report: bool, report_json: bool, backup: Option<String>, restore: Option<String>, import_app: Option<String>, export_app: Option<(String, String)>, password: Option<String>, verify_apk: Option<String>, block_net: Option<String>, unblock_net: Option<String>, block_domain: Option<(String, String)>, allow_domain: Option<(String, String)>, unblock_domain: Option<(String, String)>, net_rules: bool, logs: Option<usize>, export_logs: Option<String>, clear_logs: bool, export_rules: Option<String>, import_rules: Option<String>, clear_defaults: bool, app_info: Option<String>, clear_app_data: Option<String>, rename_app: Option<(String, String)>, set_pref: Option<(String, String)>, get_pref: Option<String>, install_app: Option<String>, remove_app: Option<String>, open_app: Option<String>, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 /// A bad option is a message, not a crash.
@@ -362,7 +366,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] offline: false, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, report_json: false, backup: None, restore: None, import_app: None, export_app: None, password: None, verify_apk: None, block_net: None, unblock_net: None, block_domain: None, allow_domain: None, unblock_domain: None, net_rules: false, logs: None, export_logs: None, clear_app_data: None, rename_app: None, set_pref: None, get_pref: None, install_app: None, remove_app: None, open_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] offline: false, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), shot: None, list: false, report: false, report_json: false, backup: None, restore: None, import_app: None, export_app: None, password: None, verify_apk: None, block_net: None, unblock_net: None, block_domain: None, allow_domain: None, unblock_domain: None, net_rules: false, logs: None, export_logs: None, clear_logs: false, export_rules: None, import_rules: None, clear_defaults: false, app_info: None, clear_app_data: None, rename_app: None, set_pref: None, get_pref: None, install_app: None, remove_app: None, open_app: None, cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -465,6 +469,11 @@ fn main() {
             "--net-rules" => { o.net_rules = true; i -= 1; }
             "--logs" => match v.parse::<usize>() { Ok(n) => o.logs = Some(n), Err(_) => { o.logs = Some(50); i -= 1; } },
             "--export-logs" => { if v.is_empty() { bad_opt("--export-logs", &v); } o.export_logs = Some(v); }
+            "--clear-logs" => { o.clear_logs = true; i -= 1; }
+            "--export-rules" => { if v.is_empty() { bad_opt("--export-rules", &v); } o.export_rules = Some(v); }
+            "--import-rules" => { if v.is_empty() { bad_opt("--import-rules", &v); } o.import_rules = Some(v); }
+            "--clear-defaults" => { o.clear_defaults = true; i -= 1; }
+            "--app-info" => { if v.is_empty() { bad_opt("--app-info", &v); } o.app_info = Some(v); }
             "--clear-app-data" => { if v.is_empty() { bad_opt("--clear-app-data", &v); } o.clear_app_data = Some(v); }
             "--rename-app" => {
                 let name = a.get(i).cloned().unwrap_or_default();
@@ -523,6 +532,11 @@ fn main() {
     if o.net_rules { apps::list_net_rules(&o.data); return; }
     if let Some(n) = o.logs { apps::show_logs(&o.data, n); return; }
     if let Some(f) = &o.export_logs { if let Err(e) = apps::export_logs(&o.data, f) { eprintln!("--export-logs: {e}"); std::process::exit(1); } return; }
+    if o.clear_logs { if let Err(e) = apps::clear_logs(&o.data) { eprintln!("--clear-logs: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.export_rules { if let Err(e) = apps::export_rules(&o.data, f) { eprintln!("--export-rules: {e}"); std::process::exit(1); } return; }
+    if let Some(f) = &o.import_rules { if let Err(e) = apps::import_rules(&o.data, f) { eprintln!("--import-rules: {e}"); std::process::exit(1); } return; }
+    if o.clear_defaults { if let Err(e) = apps::clear_defaults(&o.data) { eprintln!("--clear-defaults: {e}"); std::process::exit(1); } return; }
+    if let Some(pkg) = &o.app_info { if let Err(e) = report::app_info(&o.data, pkg) { eprintln!("--app-info: {e}"); std::process::exit(1); } return; }
     if let Some(pkg) = &o.clear_app_data { if let Err(e) = apps::clear_data(&o.data, pkg) { eprintln!("--clear-app-data: {e}"); std::process::exit(1); } return; }
     if let Some((pkg, name)) = &o.rename_app { if let Err(e) = apps::rename_app(&o.data, pkg, name) { eprintln!("--rename-app: {e}"); std::process::exit(1); } return; }
     if let Some((k, v)) = &o.set_pref { if let Err(e) = apps::set_pref(&o.data, k, v) { eprintln!("--set-pref: {e}"); std::process::exit(1); } return; }

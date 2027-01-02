@@ -201,3 +201,61 @@ pub fn privacy_json(data: &str) {
     o.push_str(&format!("],\"shared_storage\":{{\"bytes\":{},\"files\":{}}},\"app_data\":{{\"bytes\":{},\"files\":{}}}}}", sb, sf, db + ub, df + uf));
     println!("{o}");
 }
+
+pub fn app_info(data: &str, pkg: &str) -> Result<(), String> {
+    if pkg.is_empty() || pkg.len() > 200 || pkg == "." || pkg == ".." || pkg.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')) {
+        return Err(format!("{pkg:?}: bad package name"));
+    }
+    let mut found: Option<(String, String, String, String, String)> = None;
+    for dir in [format!("{data}/data/system/apps"), format!("{data}/system/etc/apps")] {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("txt") { continue; }
+            let s = std::fs::read_to_string(&p).unwrap_or_default();
+            let mut l = s.lines();
+            let _head = l.next();
+            let (Some(p_name), Some(label)) = (l.next(), l.next()) else { continue };
+            if p_name != pkg { continue; }
+            let main = l.next().unwrap_or("").to_string();
+            let ver = l.next().unwrap_or("").to_string();
+            let key = p.file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string();
+            let custom = std::fs::read_to_string(Path::new(&dir).join(format!("{key}.name"))).ok().map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+            found = Some((key, custom.unwrap_or_else(|| label.to_string()), label.to_string(), main, ver));
+            break;
+        }
+        if found.is_some() { break; }
+    }
+    let Some((key, display_label, orig_label, main, ver)) = found else {
+        return Err(format!("{pkg}: app not found"));
+    };
+    println!("package: {pkg}");
+    println!("label: {display_label}");
+    if display_label != orig_label { println!("original_label: {orig_label}"); }
+    if !ver.is_empty() { println!("version: {ver}"); }
+    if !main.is_empty() { println!("activity: {main}"); }
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    for base in ["data/user/0", "data/user_de/0", "data/data", "storage/emulated/0/Android/data", "storage/emulated/0/Android/obb"] {
+        let (b, f) = tree(&Path::new(data).join(base).join(pkg));
+        bytes += b; files += f;
+    }
+    println!("storage: {} ({files} files)", human(bytes));
+    let prefs = crate::disk::text(format!("{data}/data/system/prefs")).unwrap_or_default();
+    let blocked = prefs.lines().any(|l| l == format!("netblock.{pkg}=1"));
+    println!("network_blocked: {blocked}");
+    let (deny, allow) = crate::apps::domain_rules_for(data, pkg);
+    if !deny.is_empty() { println!("deny_domains: {}", deny.join(", ")); }
+    if !allow.is_empty() { println!("allow_domains: {}", allow.join(", ")); }
+    if let Some(apk_name) = std::fs::read_dir(Path::new(data).join("data/app")).ok().and_then(|rd| {
+        rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).find(|n| format!("data-app-{n}") == key)
+    }) {
+        let apk_path = Path::new(data).join("data/app").join(&apk_name);
+        let apk_target = if apk_path.is_dir() { apk_path.join("base.apk") } else { apk_path };
+        if apk_target.is_file() {
+            println!("apk: {}", apk_target.display());
+            let _ = crate::apps::verify_apk(&apk_target.to_string_lossy());
+        }
+    }
+    Ok(())
+}

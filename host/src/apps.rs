@@ -215,6 +215,73 @@ pub fn export_logs(data: &str, out: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn clear_logs(data: &str) -> Result<(), String> {
+    let p = Path::new(data).join("data/system/netlog");
+    match fs::remove_file(&p) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", p.display())),
+    }
+    println!("cleared netlog");
+    Ok(())
+}
+
+pub fn clear_defaults(data: &str) -> Result<(), String> {
+    let mut m = read_prefs(data);
+    let before = m.len();
+    m.retain(|k, _| !k.starts_with("open."));
+    let removed = before - m.len();
+    if removed > 0 { write_prefs(data, &m)?; }
+    println!("cleared {removed} default app handlers");
+    Ok(())
+}
+
+pub fn export_rules(data: &str, out: &str) -> Result<(), String> {
+    let m = read_prefs(data);
+    let mut s = String::new();
+    for (k, v) in &m {
+        if k.starts_with("netblock.") || k.starts_with("netdeny.") || k.starts_with("netallow.") {
+            s.push_str(k); s.push('='); s.push_str(v); s.push('\n');
+        }
+    }
+    fs::write(out, s).map_err(|e| format!("{out}: {e}"))?;
+    println!("exported network rules to {out}");
+    Ok(())
+}
+
+pub fn import_rules(data: &str, input: &str) -> Result<(), String> {
+    let s = fs::read_to_string(input).map_err(|e| format!("{input}: {e}"))?;
+    let mut m = read_prefs(data);
+    let mut count = 0usize;
+    for (idx, line) in s.lines().enumerate() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') { continue; }
+        let Some((k, v)) = l.split_once('=') else { return Err(format!("{input}:{}: expected key=value", idx + 1)); };
+        if let Some(pkg) = k.strip_prefix("netblock.") {
+            check_pkg(pkg)?;
+            if v == "1" { m.insert(k.to_string(), "1".into()); count += 1; }
+            else if v == "0" || v.is_empty() { m.remove(k); count += 1; }
+            else { return Err(format!("{input}:{}: netblock value must be 0 or 1", idx + 1)); }
+        } else if k.starts_with("netdeny.") || k.starts_with("netallow.") {
+            let (_, pkg) = k.split_once('.').unwrap();
+            check_rule_pkg(pkg)?;
+            let mut doms = Vec::new();
+            for raw in v.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+                let d = norm_domain(raw)?;
+                if !doms.contains(&d) { doms.push(d); }
+            }
+            doms.sort();
+            if doms.is_empty() { m.remove(k); } else { m.insert(k.to_string(), doms.join(",")); }
+            count += 1;
+        } else {
+            return Err(format!("{input}:{}: unsupported rule key {k:?}", idx + 1));
+        }
+    }
+    write_prefs(data, &m)?;
+    println!("imported {count} network rules from {input}");
+    Ok(())
+}
+
 pub fn clear_data(data: &str, pkg: &str) -> Result<(), String> {
     check_pkg(pkg)?;
     let Some(key) = meta_key(data, pkg)? else { return Err(format!("{pkg}: app not found")); };
@@ -354,6 +421,20 @@ mod tests {
         let out_log = base.join("exported.log");
         export_logs(d, out_log.to_str().unwrap()).unwrap();
         assert_eq!(fs::read_to_string(out_log).unwrap(), "com.example.app\tdns\texample.com\n");
+        clear_logs(d).unwrap();
+        assert!(!base.join("data/system/netlog").exists());
+        set_pref(d, "open.android.intent.action.VIEW__text_plain", "com.example.app/.View").unwrap();
+        clear_defaults(d).unwrap();
+        assert!(!read_prefs(d).contains_key("open.android.intent.action.VIEW__text_plain"));
+        let rules_file = base.join("rules.txt");
+        export_rules(d, rules_file.to_str().unwrap()).unwrap();
+        set_net_block(d, "com.example.app", false).unwrap();
+        import_rules(d, rules_file.to_str().unwrap()).unwrap();
+        let (deny3, allow3) = domain_rules_for(d, "com.example.app");
+        assert_eq!(deny3, vec!["tracker.example"]);
+        assert_eq!(allow3, vec!["safe.tracker.example"]);
+        fs::write(&rules_file, "badkey=1\n").unwrap();
+        assert!(import_rules(d, rules_file.to_str().unwrap()).is_err());
         let _ = fs::remove_dir_all(&base);
     }
 }
