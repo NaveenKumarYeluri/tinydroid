@@ -9,8 +9,8 @@ use crate::os::browser::{self, Proc};
 
 struct Page { n: u32, target: String, session: String, /* said before it was there */ wait: Vec<String> }
 struct Web { proc: Option<Proc>, buf: Vec<u8>, seen: usize, at: usize, out: Vec<u8>, pages: Vec<Page>, first: Option<String>, made: Vec<(u32, u32, u8)>, id: u32, version: String, gone: bool, up: bool }
-struct S { data: String, lang: String, proxy: Option<String>, web: Option<Web>, old: Option<Proc> }
-static mut S: S = S { data: String::new(), lang: String::new(), proxy: None, web: None, old: None };
+struct S { data: String, lang: String, base_proxy: Option<String>, proxy: Option<String>, blocked: bool, web: Option<Web>, old: Option<Proc> }
+static mut S: S = S { data: String::new(), lang: String::new(), base_proxy: None, proxy: None, blocked: false, web: None, old: None };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut S { unsafe { &mut S } }
 /// Where the device keeps its files, its language, and how to reach the network ("": not at all)
@@ -18,7 +18,22 @@ pub fn home(data: &str, lang: &str, proxy: Option<&str>) {
     #[cfg(windows)]
     if edge() { return crate::os::web::home(data, lang, proxy); }
     let s = s();
-    (s.data, s.lang, s.proxy) = (data.into(), lang.into(), proxy.map(|p| p.into()));
+    s.data = data.into();
+    s.lang = lang.into();
+    s.base_proxy = proxy.map(|p| p.into());
+    s.proxy = if s.blocked { Some(String::new()) } else { s.base_proxy.clone() };
+}
+/// Update per-app network blocking for WebView pages; restarts an active engine when the effective setting changes.
+pub fn block(on: bool) {
+    #[cfg(windows)]
+    if edge() { return crate::os::web::block(on); }
+    let s = s();
+    if s.blocked == on { return; }
+    s.blocked = on;
+    let next = if on { Some(String::new()) } else { s.base_proxy.clone() };
+    let changed = next != s.proxy;
+    s.proxy = next;
+    if changed && s.web.is_some() { tell("quit"); }
 }
 /// On Windows Edge (WebView2) can show pages, too: only for whoever asks for it with TINYDROID_BROWSER=edge.
 #[cfg(windows)]

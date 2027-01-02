@@ -74,11 +74,26 @@ fn options(args: &str, lang: &str) -> *mut Options {
 // ---- what there is ----
 struct Page { n: u32, wnd: H, ctl: P, ctl3: P, view: P, view19: P, wait: Vec<String>, /* where it lies on the device: all of it, and what is to be seen */ at: Option<(Rect, Rect)>, seen: bool, put: Option<(Rect, Rect, i64)>, dialog: Option<(P, P)>, made: bool }
 struct Web { env: P, again: Option<(String, String)>, pages: Vec<Page>, said: VecDeque<(u32, String)>, job: H, pid: u32, version: String }
-struct S { data: String, lang: String, proxy: Option<String>, web: Option<Web>, lib: H, com: bool }
-static mut S: S = S { data: String::new(), lang: String::new(), proxy: None, web: None, lib: 0, com: false };
+struct S { data: String, lang: String, base_proxy: Option<String>, proxy: Option<String>, blocked: bool, web: Option<Web>, lib: H, com: bool }
+static mut S: S = S { data: String::new(), lang: String::new(), base_proxy: None, proxy: None, blocked: false, web: None, lib: 0, com: false };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut S { unsafe { &mut S } }
-pub fn home(data: &str, lang: &str, proxy: Option<&str>) { let s = s(); s.data = data.into(); s.lang = lang.into(); s.proxy = proxy.map(|p| p.into()); }
+pub fn home(data: &str, lang: &str, proxy: Option<&str>) {
+    let s = s();
+    s.data = data.into();
+    s.lang = lang.into();
+    s.base_proxy = proxy.map(|p| p.into());
+    s.proxy = if s.blocked { Some(String::new()) } else { s.base_proxy.clone() };
+}
+pub fn block(on: bool) {
+    let s = s();
+    if s.blocked == on { return; }
+    s.blocked = on;
+    let next = if on { Some(String::new()) } else { s.base_proxy.clone() };
+    let changed = next != s.proxy;
+    s.proxy = next;
+    if changed && s.web.is_some() { tell("quit"); }
+}
 fn page(n: u32) -> Option<&'static mut Page> { s().web.as_mut()?.pages.iter_mut().find(|p| p.n == n) }
 fn push(n: u32, m: String) { if let Some(w) = &mut s().web { w.said.push_back((n, m)); super::window::wake(); } }
 /// One line in tinydroid.log for whatever does not work
