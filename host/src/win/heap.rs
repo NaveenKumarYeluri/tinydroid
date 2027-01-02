@@ -14,7 +14,7 @@ unsafe impl dlmalloc::Allocator for Core {
         unsafe {
             if LO.load(Ordering::Relaxed) == 0 { let p = VirtualAlloc(0, SPACE, 0x2000, 1); if p == 0 { return (std::ptr::null_mut(), 0, 0); } LO.store(p, Ordering::Relaxed); END.store(p, Ordering::Relaxed); }
             let p = END.load(Ordering::Relaxed);
-            if p + n > LO.load(Ordering::Relaxed) + SPACE || VirtualAlloc(p, n, 0x1000, 4) == 0 { return (std::ptr::null_mut(), 0, 0); }
+            if p.checked_add(n).map_or(true, |e| e > LO.load(Ordering::Relaxed) + SPACE) || VirtualAlloc(p, n, 0x1000, 4) == 0 { return (std::ptr::null_mut(), 0, 0); }
             END.store(p + n, Ordering::Relaxed);
             (p as *mut u8, n, 0)
         }

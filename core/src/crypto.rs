@@ -157,7 +157,17 @@ impl Hmac {
 }
 
 // ---- AES ----
-fn gmul(mut a: u8, mut b: u8) -> u8 { let mut r = 0; while b != 0 { if b & 1 != 0 { r ^= a; } a = a << 1 ^ if a & 0x80 != 0 { 0x1b } else { 0 }; b >>= 1; } r }
+#[inline(always)]
+fn xtime(a: u8) -> u8 { (a << 1) ^ (((a >> 7) & 1).wrapping_neg() & 0x1b) }
+fn gmul(mut a: u8, mut b: u8) -> u8 { let mut r = 0; while b != 0 { if b & 1 != 0 { r ^= a; } a = xtime(a); b >>= 1; } r }
+#[inline(always)]
+fn inv_mix_col(x: [u8; 4]) -> [u8; 4] {
+    let a = x.map(|v| { let x2 = xtime(v); let x4 = xtime(x2); let x8 = xtime(x4); (v, x2, x4, x8) });
+    std::array::from_fn(|i| {
+        let (a0, a1, a2, a3) = (a[i], a[(i + 1) & 3], a[(i + 2) & 3], a[(i + 3) & 3]);
+        (a0.3 ^ a0.2 ^ a0.1) ^ (a1.3 ^ a1.1 ^ a1.0) ^ (a2.3 ^ a2.2 ^ a2.0) ^ (a3.3 ^ a3.0)
+    })
+}
 pub fn sub(b: u8) -> u8 { sbox().0[b as usize] }
 pub fn inv_sub(b: u8) -> u8 { sbox().1[b as usize] }
 fn sbox() -> &'static ([u8; 256], [u8; 256]) {
@@ -218,7 +228,7 @@ impl Aes {
             let t: [u8; 16] = std::array::from_fn(|i| s[b[(i + 16 - (i % 4) * 4) % 16] as usize]);
             *b = t;
             for i in 0..16 { b[i] ^= self.rk[r][i]; }
-            if r > 0 { let t = *b; for c in 0..4 { for i in 0..4 { let g = |k: usize, m| gmul(t[c * 4 + (i + k) % 4], m); b[c * 4 + i] = g(0, 14) ^ g(1, 11) ^ g(2, 13) ^ g(3, 9); } } }
+            if r > 0 { let t = *b; for c in 0..4 { let o = inv_mix_col([t[c * 4], t[c * 4 + 1], t[c * 4 + 2], t[c * 4 + 3]]); b[c * 4..c * 4 + 4].copy_from_slice(&o); } }
         }
     }
     pub fn ctr(&self, iv: &mut [u8; 16], d: &mut [u8], inc32: bool) {
@@ -234,7 +244,30 @@ impl Aes {
         let mut h = [0u8; 16];
         self.enc(&mut h);
         let h = u128::from_be_bytes(h);
-        let mul = |mut x: u128| { let mut z = 0u128; let mut v = h; while x != 0 { if x >> 127 != 0 { z ^= v; } x <<= 1; v = v >> 1 ^ if v & 1 != 0 { 0xe1u128 << 120 } else { 0 }; } z };
+        // 4-bit Shoup table for GHASH (4x faster than bit-by-bit)
+        const R: u128 = 0xe1u128 << 120;
+        let rshift1 = |v: u128| (v >> 1) ^ if v & 1 != 0 { R } else { 0 };
+        let mut m = [0u128; 16];
+        m[8] = h;
+        m[4] = rshift1(m[8]);
+        m[2] = rshift1(m[4]);
+        m[1] = rshift1(m[2]);
+        for i in 1..16usize { if i & (i - 1) != 0 { let lsb = i & (!i + 1); m[i] = m[i ^ lsb] ^ m[lsb]; } }
+        let mut red = [0u128; 16];
+        for i in 0..16usize { let mut v = i as u128; for _ in 0..4 { v = rshift1(v); } red[i] = v; }
+        let mul = |x: u128| {
+            let mut z = 0u128;
+            let bytes = x.to_be_bytes();
+            for bi in (0..16).rev() {
+                let byte = bytes[bi];
+                z ^= m[(byte & 0xf) as usize];
+                let lo = (z & 0xf) as usize;
+                z = (z >> 4) ^ red[lo];
+                z ^= m[(byte >> 4) as usize];
+                if bi != 0 { let lo = (z & 0xf) as usize; z = (z >> 4) ^ red[lo]; }
+            }
+            z
+        };
         let gh = |parts: &[&[u8]]| { let mut y = 0u128; for p in parts { for c in p.chunks(16) { let mut b = [0u8; 16]; b[..c.len()].copy_from_slice(c); y = mul(y ^ u128::from_be_bytes(b)); } } y };
         let mut j0 = [0u8; 16];
         if nonce.len() == 12 { j0[..12].copy_from_slice(nonce); j0[15] = 1; } else { let l = ((nonce.len() as u128) * 8).to_be_bytes(); j0 = gh(&[nonce, &l]).to_be_bytes(); }

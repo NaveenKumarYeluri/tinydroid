@@ -26,7 +26,7 @@ pub struct Serve { l: TcpListener, c: Option<Client>, pending: Vec<(Client, Inst
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: Option<std::fs::File>, part: String, dir: String, name: String, left: u64, active: bool }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, out_at: usize, busy: u32, new: bool, bad: bool, answered: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, inp_at: usize, out: Vec<u8>, out_at: usize, busy: u32, new: bool, bad: bool, answered: bool }
 /// Limits for anything that comes from outside this program
 const MAX_HEAD: usize = 16 << 10;
 const MAX_INP: usize = 2 << 20;
@@ -57,7 +57,13 @@ fn local_host(h: &str) -> bool {
     matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], out_at: 0, busy: 0, new: true, bad: false, answered: false } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], inp_at: 0, out: vec![], out_at: 0, busy: 0, new: true, bad: false, answered: false } }
+    fn inp_slice(&self) -> &[u8] { &self.inp[self.inp_at..] }
+    fn inp_consume(&mut self, n: usize) {
+        self.inp_at += n;
+        if self.inp_at == self.inp.len() { self.inp.clear(); self.inp_at = 0; }
+        else if self.inp_at > 64 << 10 && self.inp_at * 2 >= self.inp.len() { self.inp.drain(..self.inp_at); self.inp_at = 0; }
+    }
     fn out_len(&self) -> usize { self.out.len() - self.out_at }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
@@ -78,7 +84,7 @@ impl Client {
             match sock::recv(h, &mut b, false) {
                 Ok((0, _)) => return false,
                 Ok((n, _)) => {
-                    if self.inp.len().saturating_add(n) > MAX_INP { self.bad = true; return false; }
+                    if self.inp_slice().len().saturating_add(n) > MAX_INP { self.bad = true; return false; }
                     self.inp.extend_from_slice(&b[..n]);
                     got += n;
                     if got >= 256 << 10 { break; }
@@ -105,10 +111,10 @@ impl Client {
     }
     /// Answers plain requests and turns one into a web socket.
     fn hello(&mut self) -> bool {
-        let Some(e) = self.inp.windows(4).position(|w| w == b"\r\n\r\n") else { return self.inp.len() < MAX_HEAD };
+        let Some(e) = self.inp_slice().windows(4).position(|w| w == b"\r\n\r\n") else { return self.inp_slice().len() < MAX_HEAD };
         if e > MAX_HEAD { return false; }
-        let q = String::from_utf8_lossy(&self.inp[..e]).into_owned();
-        self.inp.drain(..e + 4);
+        let q = String::from_utf8_lossy(&self.inp_slice()[..e]).into_owned();
+        self.inp_consume(e + 4);
         let mut lines = q.split("\r\n");
         let first = lines.next().unwrap_or("");
         let (mut host, mut origin, mut key) = (String::new(), String::new(), String::new());
@@ -140,29 +146,30 @@ impl Client {
     }
     fn next(&mut self) -> Option<(u8, Vec<u8>)> {
         if self.bad { return None; }
-        let len = self.inp.len();
+        let buf = self.inp_slice();
+        let len = buf.len();
         if len < 2 { return None; }
-        let op = self.inp[0] & 15;
-        let masked = self.inp[1] & 128 != 0;
-        let (n, h) = match self.inp[1] & 127 {
-            126 => { if len < 4 { return None; } (u16::from_be_bytes([self.inp[2], self.inp[3]]) as usize, 4) }
+        let op = buf[0] & 15;
+        let masked = buf[1] & 128 != 0;
+        let (n, h) = match buf[1] & 127 {
+            126 => { if len < 4 { return None; } (u16::from_be_bytes([buf[2], buf[3]]) as usize, 4) }
             127 => {
                 if len < 10 { return None; }
-                let a: [u8; 8] = self.inp[2..10].try_into().unwrap();
+                let a: [u8; 8] = buf[2..10].try_into().unwrap();
                 let n = u64::from_be_bytes(a);
                 if n > MAX_FRAME as u64 { self.bad = true; return None; }
                 (n as usize, 10)
             }
             n => (n as usize, 2),
         };
-        if self.inp[0] & 0x70 != 0 || !masked || n > MAX_FRAME || (op >= 8 && (self.inp[0] & 0x80 == 0 || n > 125)) || !matches!(op, 0 | 1 | 2 | 8 | 9 | 10) {
+        if buf[0] & 0x70 != 0 || !masked || n > MAX_FRAME || (op >= 8 && (buf[0] & 0x80 == 0 || n > 125)) || !matches!(op, 0 | 1 | 2 | 8 | 9 | 10) {
             self.bad = true;
             return None;
         }
         if len < h + 4 + n { return None; }
-        let k: [u8; 4] = self.inp[h..h + 4].try_into().unwrap();
-        let r = (op, self.inp[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
-        self.inp.drain(..h + 4 + n);
+        let k: [u8; 4] = buf[h..h + 4].try_into().unwrap();
+        let r = (op, buf[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
+        self.inp_consume(h + 4 + n);
         Some(r)
     }
 }
@@ -260,8 +267,8 @@ impl Serve {
                 let (n, deadline) = &mut pending[i];
                 let mut ok = n.flow();
                 if ok && !n.up && !n.answered {
-                    if n.inp.windows(4).any(|w| w == b"\r\n\r\n") { ok = n.hello(); }
-                    else if n.inp.len() >= MAX_HEAD { ok = false; }
+                    if n.inp_slice().windows(4).any(|w| w == b"\r\n\r\n") { ok = n.hello(); }
+                    else if n.inp_slice().len() >= MAX_HEAD { ok = false; }
                 }
                 if !ok || *deadline <= now { 0 } else if n.up { 1 } else if n.answered && n.out_len() == 0 { 0 } else { 2 }
             };

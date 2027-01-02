@@ -69,6 +69,10 @@ impl Net {
             };
             return Ok(vec![vec![198, 18, (i >> 8) as u8, i as u8]]);
         }
+        self.resolve_raw(h)
+    }
+    /// Non-blocking DNS lookup bypassing fake proxy 198.18.x.y mappings.
+    fn resolve_raw(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> {
         sock::answers();
         let mut d = self.dns.lock().unwrap_or_else(|e| e.into_inner());
         match d.get(h) {
@@ -122,19 +126,28 @@ impl Net {
         if s.st == St::New {
             s.to = (ip, port);
             let ip = there;
-            let a = match (&proxy, &name) {
-                (Some(_), None) if s.udp => return Err(101),
-                (Some((p, n)), _) if ip != [127, 0, 0, 1] => {
+            let need_proxy = proxy.as_ref().filter(|_| ip != [127, 0, 0, 1]).cloned();
+            if need_proxy.is_some() && s.udp && name.is_none() { return Err(101); }
+            let a = match need_proxy {
+                Some((p, n)) => {
+                    let pip = if let Ok(v) = p.parse::<std::net::Ipv4Addr>() { v.octets() } else {
+                        // Resolve the proxy hostname without blocking the VM event loop.
+                        let res = self.resolve_raw(&p).map_err(|e| if e == EAGAIN { EINPROGRESS } else { e })?;
+                        res.into_iter().find_map(|x| v4(&x)).ok_or(101)?
+                    };
                     let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
                     if !safe_host(&to) { return Err(101); }
+                    let s = self.s(h)?;
                     s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n\r\n").into_bytes();
-                    (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n)
+                    (pip, n)
                 }
-                _ => (ip, port),
+                None => (ip, port),
             };
+            let s = self.s(h)?;
             s.out = s.udp;
             match sock::connect(s.fd, a) { Ok(_) => s.st = if s.req.is_empty() { St::Open } else { St::Asking(0) }, Err(EINPROGRESS) => s.st = St::Connecting, Err(e) => { s.st = St::Dead(e); return Err(e); } }
         }
+        let s = self.s(h)?;
         s.go();
         match s.st { St::Open => Ok(()), St::Dead(e) => Err(e), _ => Err(EINPROGRESS) }
     }
