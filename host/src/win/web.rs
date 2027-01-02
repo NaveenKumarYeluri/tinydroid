@@ -137,7 +137,15 @@ fn start(dir: &str) -> bool {
         if t.lib == 0 { let p = lib(&d); t.lib = LoadLibraryExW(wide(&p).as_ptr(), 0, 8); if t.lib == 0 { eprintln!("web: {p}: error {}", GetLastError()); return false; } }
     }
     let mut args = String::from(THRIFT);
-    match t.proxy.as_deref() { Some("") => args.push_str(" --no-proxy-server --host-resolver-rules=\"MAP * ~NOTFOUND\""), Some(p) => args.push_str(&format!(" --proxy-server={}", p.trim_end_matches('/'))), None => {} }
+    match t.proxy.as_deref() {
+        Some("") => args.push_str(" --no-proxy-server --host-resolver-rules=\"MAP * ~NOTFOUND\""),
+        Some(p) => {
+            let p = p.trim().trim_end_matches('/');
+            if p.bytes().all(|b| b.is_ascii_graphic() && b != b'"') { args.push_str(&format!(" --proxy-server={p}")); }
+            else { eprintln!("web: ignoring invalid proxy setting"); args.push_str(" --no-proxy-server --host-resolver-rules=\"MAP * ~NOTFOUND\""); }
+        }
+        None => {}
+    }
     let _ = std::fs::create_dir_all(dir);
     let version = d.trim_end_matches('\\').rsplit('\\').next().unwrap_or("").to_string();
     eprintln!("web: WebView2 {version} is the engine for pages");
@@ -371,7 +379,7 @@ pub fn tell(c: &str) -> bool {
         "quit" => { if let Some(w) = &t.web { for n in w.pages.iter().map(|p| p.n).collect::<Vec<_>>() { shut(n); } } if let Some(mut w) = t.web.take() { unsafe { free(&mut w.env); } /* it saves what pages have stored: the job is only for when we fall */ if w.job != 0 { let mut l = [0u64; 18]; l[2] = 0; unsafe { SetInformationJobObject(w.job, 9, l.as_ptr(), 144); CloseHandle(w.job); } } } }
         _ if t.web.is_none() => return false,
         "page" => { let w = t.web.as_mut().unwrap(); w.pages.push(Page { n, wnd: 0, ctl: 0, ctl3: 0, view: 0, view19: 0, wait: vec![], at: None, seen: false, put: None, dialog: None, made: false }); if w.env != 0 { controller(n); } }
-        "send" => if m.contains("\"tinydroid:\\/") { let d = std::path::absolute(&t.data).map_or(t.data.clone(), |p| p.to_string_lossy().into_owned()); send(n, &m.replace("\"tinydroid:\\/", &format!("\"{}/", d.replace('\\', "\\\\")))); } else { send(n, m) },
+        "send" => if let Some(rewritten) = crate::web::rewrite_guest_paths(&t.data, m) { send(n, &rewritten); }
         "place" => { let v: Vec<i32> = m.split(' ').filter_map(|x| x.parse().ok()).collect(); if let (Some(p), Ok([l, t, r, b, pl, pt, pr, pb, seen])) = (page(n), <[i32; 9]>::try_from(v)) { p.at = Some((Rect { l, t, r, b }, Rect { l: pl, t: pt, r: pr, b: pb })); p.seen = seen != 0 && pr > pl && pb > pt; } place(n); }
         "shut" => shut(n),
         _ => return false,

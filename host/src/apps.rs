@@ -52,6 +52,10 @@ pub fn install(data: &str, src: &str) -> Result<(), String> {
     if name.is_empty() { name = "app.apk".into(); }
     if !name.to_ascii_lowercase().ends_with(".apk") { name.push_str(".apk"); }
     if name.len() > 200 { let stem = name.len() - 4; name.truncate(stem.min(196)); name.push_str(".apk"); }
+    let base = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9") {
+        name = format!("app_{name}");
+    }
     let dir = Path::new(data).join("data/app");
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let target = dir.join(&name);

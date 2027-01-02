@@ -1,4 +1,4 @@
-//! A simple zip backup of the data folder: stored entries, no compression, so it needs no extra code.
+//! Zip backup and per-app export/import for the data folder.
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -13,6 +13,26 @@ const MAX32: u64 = 0xffff_ffff;
 /// Files up to this size may be deflated; larger ones are stored as they are.
 const PACK_MAX: u64 = 32 << 20;
 const UNPACK_MAX: u64 = 256 << 20;
+/// Cap on compressed bytes loaded for one deflated entry.
+const COMP_MAX: u64 = 64 << 20;
+/// Cap on total extracted bytes across an entire archive (zip-bomb mitigation).
+const TOTAL_UNPACK_MAX: u64 = 8 << 30;
+
+const CRC_TABLE: [u32; 256] = {
+    let mut t = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut j = 0;
+        while j < 8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 };
+            j += 1;
+        }
+        t[i] = c;
+        i += 1;
+    }
+    t
+};
 
 fn r16(b: &[u8], at: usize) -> Option<u16> { b.get(at..at + 2).map(|x| u16::from_le_bytes([x[0], x[1]])) }
 fn r32(b: &[u8], at: usize) -> Option<u32> { b.get(at..at + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]])) }
@@ -23,10 +43,7 @@ fn w32<W: Write>(w: &mut W, x: u32) -> io::Result<()> { w.write_all(&x.to_le_byt
 
 fn crc32(mut crc: u32, b: &[u8]) -> u32 {
     crc = !crc;
-    for &x in b {
-        crc ^= x as u32;
-        for _ in 0..8 { crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 }; }
-    }
+    for &x in b { crc = (crc >> 8) ^ CRC_TABLE[((crc ^ x as u32) & 0xff) as usize]; }
     !crc
 }
 
@@ -99,7 +116,7 @@ fn write_zip(entries: Vec<(String, PathBuf, bool)>, out: &str, label: &str) -> R
                 crc = crc32(0, &d);
                 size = d.len() as u64;
                 let packed = tinydroid_core::inflate::deflate(&d);
-                if packed.len() < d.len() { method = 8; body = Some(packed); } else { body = Some(d); }
+                if packed.len() < d.len() { method = 8; drop(d); body = Some(packed); } else { body = Some(d); }
             }
         }
         // local file header, sizes and checksum follow in a data descriptor
@@ -174,13 +191,15 @@ fn add_tree(root: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>, seen
     Ok(())
 }
 
+fn valid_pkg(pkg: &str) -> bool {
+    !pkg.is_empty() && pkg.len() <= 200 && pkg != "." && pkg != ".." && !pkg.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
+}
+
 /// Save one installed app: its APK or split folder, metadata and its data folders.
 pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> {
     let root = Path::new(data);
     if !root.is_dir() { return Err(format!("{data}: not a folder")); }
-    if pkg.is_empty() || pkg.len() > 200 || pkg == "." || pkg == ".." || pkg.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')) {
-        return Err(format!("{pkg:?}: bad package name"));
-    }
+    if !valid_pkg(pkg) { return Err(format!("{pkg:?}: bad package name")); }
     let meta = root.join("data/system/apps");
     let mut key = None;
     if let Ok(rd) = fs::read_dir(&meta) {
@@ -231,26 +250,26 @@ pub fn save_app(data: &str, pkg: &str, out: &str) -> Result<(), String> {
 fn ioe(e: io::Error) -> String { e.to_string() }
 
 /// Split a path from a backup into ordinary parts, refusing anything that could leave the data folder or name a device.
-fn parts(name: &str) -> Result<Vec<&str>, String> {
+fn parts(name: &str) -> Result<Vec<String>, String> {
     if name.is_empty() || name.len() > 4096 { return Err("bad entry name".into()); }
     let mut v = Vec::new();
     for p in name.split('/') {
         if p.is_empty() || p == "." || p == ".." { return Err(format!("bad entry name {name:?}")); }
         if p.len() > 255 { return Err(format!("entry name part is too long: {name:?}")); }
         if p.chars().any(|c| c.is_control() || c == '\\' || c == ':') { return Err(format!("bad entry name {name:?}")); }
-        let base = p.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let base = p.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
         if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9") {
             return Err(format!("reserved name in entry {name:?}"));
         }
         if cfg!(windows) && (p.ends_with('.') || p.ends_with(' ')) { return Err(format!("bad entry name {name:?}")); }
-        v.push(p);
+        v.push(p.to_string());
     }
     Ok(v)
 }
 
-fn ensure_dirs(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
+fn ensure_dirs(root: &Path, parts: &[String]) -> Result<PathBuf, String> {
     let mut p = root.to_path_buf();
-    for &part in parts {
+    for part in parts {
         p.push(part);
         match fs::symlink_metadata(&p) {
             Ok(m) if m.file_type().is_symlink() => return Err(format!("{}: is a link", p.display())),
@@ -263,9 +282,19 @@ fn ensure_dirs(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-pub fn restore(data: &str, input: &str) -> Result<(), String> {
-    let mut f = File::open(input).map_err(|e| format!("{input}: {e}"))?;
-    let len = f.metadata().map_err(|e| format!("{input}: {e}"))?.len();
+/// Build a temp filename that always fits within the 255-byte filesystem limit.
+fn tmp_path(parent: &Path, leaf: &str) -> PathBuf {
+    let pid = std::process::id();
+    let cand = format!(".{leaf}.restore-{pid}");
+    if cand.len() <= 240 { return parent.join(cand); }
+    let h = leaf.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    parent.join(format!(".r-{h:016x}-{pid}"))
+}
+
+struct CdEntry { name: String, parts: Vec<String>, dir: bool, method: u16, crc: u32, csize: u32, usize_: u32, data_off: u64 }
+
+/// Pre-validate the entire zip central directory and every local header before touching the data folder.
+fn parse_cd(f: &mut File, len: u64, input: &str) -> Result<Vec<CdEntry>, String> {
     if len < 22 { return Err(format!("{input}: not a zip archive")); }
     let tail_len = len.min(65557) as usize;
     f.seek(SeekFrom::Start(len - tail_len as u64)).map_err(ioe)?;
@@ -286,12 +315,10 @@ pub fn restore(data: &str, input: &str) -> Result<(), String> {
     f.seek(SeekFrom::Start(cd_off as u64)).map_err(ioe)?;
     let mut cd = vec![0u8; cd_size as usize];
     f.read_exact(&mut cd).map_err(ioe)?;
-    let root = Path::new(data);
-    fs::create_dir_all(root).map_err(|e| format!("{data}: {e}"))?;
     let mut pos = 0usize;
     let mut seen = std::collections::BTreeSet::new();
-    let mut files = 0u64;
-    let mut bytes = 0u64;
+    let mut total_unpacked = 0u64;
+    let mut entries = Vec::with_capacity(n as usize);
     for _ in 0..n {
         if pos + 46 > cd.len() || r32(&cd, pos) != Some(CENTRAL) { return Err(format!("{input}: damaged central directory")); }
         let flags = r16(&cd, pos + 8).unwrap_or(0);
@@ -311,13 +338,14 @@ pub fn restore(data: &str, input: &str) -> Result<(), String> {
         if pos > cd.len() { return Err(format!("{input}: damaged central directory")); }
         if flags & 1 != 0 { return Err(format!("{name}: encrypted entries are not supported")); }
         if method == 0 && csize != usize_ { return Err(format!("{name}: stored entry has mismatched sizes")); }
-        if method == 8 && usize_ as u64 > UNPACK_MAX { return Err(format!("{name}: compressed entry is too large")); }
+        if method == 8 && (usize_ as u64 > UNPACK_MAX || csize as u64 > COMP_MAX) { return Err(format!("{name}: compressed entry is too large")); }
         if method != 0 && method != 8 { return Err(format!("{name}: unsupported compression method {method}")); }
+        total_unpacked = total_unpacked.saturating_add(usize_ as u64);
+        if total_unpacked > TOTAL_UNPACK_MAX { return Err(format!("{input}: archive expands beyond limit ({} GiB)", TOTAL_UNPACK_MAX >> 30)); }
         if !seen.insert(name.clone()) { return Err(format!("{name}: is listed twice")); }
         let dir = name.ends_with('/');
         let clean = if dir { &name[..name.len() - 1] } else { &name[..] };
         let parts = parts(clean)?;
-        // local header and data
         f.seek(SeekFrom::Start(lho as u64)).map_err(ioe)?;
         let mut lh = [0u8; 30];
         f.read_exact(&mut lh).map_err(|_| format!("{name}: local header is missing"))?;
@@ -330,58 +358,178 @@ pub fn restore(data: &str, input: &str) -> Result<(), String> {
         if lname != name.as_bytes() { return Err(format!("{name}: local name does not match")); }
         let data_off = lho as u64 + 30 + lnlen as u64 + lelen as u64;
         if data_off.checked_add(csize as u64).map_or(true, |e| e > len) { return Err(format!("{name}: data is outside the file")); }
-        if dir {
-            if csize != 0 { return Err(format!("{name}: a folder has data")); }
-            ensure_dirs(root, &parts)?;
-            continue;
-        }
-        let parent = ensure_dirs(root, &parts[..parts.len() - 1])?;
-        let target = parent.join(parts[parts.len() - 1]);
+        if dir && csize != 0 { return Err(format!("{name}: a folder has data")); }
+        entries.push(CdEntry { name, parts, dir, method, crc, csize, usize_, data_off });
+    }
+    Ok(entries)
+}
+
+fn read_entry(f: &mut File, e: &CdEntry) -> Result<Vec<u8>, String> {
+    f.seek(SeekFrom::Start(e.data_off)).map_err(ioe)?;
+    if e.method == 0 {
+        let mut out = vec![0u8; e.csize as usize];
+        f.read_exact(&mut out).map_err(|err| format!("{}: {err}", e.name))?;
+        if crc32(0, &out) != e.crc { return Err(format!("{}: checksum does not match", e.name)); }
+        return Ok(out);
+    }
+    let mut comp = vec![0u8; e.csize as usize];
+    f.read_exact(&mut comp).map_err(|err| format!("{}: {err}", e.name))?;
+    let mut out = Vec::new();
+    let ok = tinydroid_core::inflate::inflate(&comp, |chunk, _| {
+        if out.len() + chunk.len() > e.usize_ as usize { return false; }
+        out.extend_from_slice(chunk);
+        true
+    });
+    if ok.is_none() || out.len() != e.usize_ as usize { return Err(format!("{}: cannot unpack", e.name)); }
+    if crc32(0, &out) != e.crc { return Err(format!("{}: checksum does not match", e.name)); }
+    Ok(out)
+}
+
+fn extract_entries(f: &mut File, entries: &[CdEntry], data: &str, label: &str) -> Result<(), String> {
+    let root = Path::new(data);
+    fs::create_dir_all(root).map_err(|e| format!("{data}: {e}"))?;
+    let mut files = 0u64;
+    let mut bytes = 0u64;
+    for e in entries {
+        if e.dir { ensure_dirs(root, &e.parts)?; continue; }
+        let parent = ensure_dirs(root, &e.parts[..e.parts.len() - 1])?;
+        let leaf = &e.parts[e.parts.len() - 1];
+        let target = parent.join(leaf);
         match fs::symlink_metadata(&target) {
-            Ok(m) if m.file_type().is_symlink() => return Err(format!("{name}: is a link")),
-            Ok(m) if m.is_dir() => return Err(format!("{name}: is a folder")),
+            Ok(m) if m.file_type().is_symlink() => return Err(format!("{}: is a link", e.name)),
+            Ok(m) if m.is_dir() => return Err(format!("{}: is a folder", e.name)),
             _ => {}
         }
-        let mut tmp = target.clone();
-        let tn = format!(".{}.restore-{}", parts[parts.len() - 1], std::process::id());
-        tmp.set_file_name(tn);
-        let mut dst = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        f.seek(SeekFrom::Start(data_off)).map_err(ioe)?;
+        let tmp = tmp_path(&parent, leaf);
+        let mut dst = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|err| format!("{}: {err}", tmp.display()))?;
+        f.seek(SeekFrom::Start(e.data_off)).map_err(ioe)?;
         let mut c = 0u32;
         let mut got = 0u64;
-        if method == 0 {
-            let mut left = csize as usize;
+        if e.method == 0 {
+            let mut left = e.csize as usize;
             let mut buf = vec![0u8; 65536];
             while left > 0 {
                 let k = left.min(buf.len());
-                f.read_exact(&mut buf[..k]).map_err(|e| format!("{name}: {e}"))?;
+                if let Err(err) = f.read_exact(&mut buf[..k]) { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{}: {err}", e.name)); }
                 c = crc32(c, &buf[..k]);
-                dst.write_all(&buf[..k]).map_err(|e| format!("{}: {e}", tmp.display()))?;
+                if let Err(err) = dst.write_all(&buf[..k]) { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{}: {err}", tmp.display())); }
                 left -= k; got += k as u64;
             }
         } else {
-            if csize as u64 > 64 << 20 { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: compressed entry is too large")); }
-            let mut comp = vec![0u8; csize as usize];
-            if let Err(e) = f.read_exact(&mut comp) { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: {e}")); }
-            let out = match tinydroid_core::inflate::whole(&comp, usize_ as usize) {
-                Some(v) if v.len() == usize_ as usize => v,
-                _ => { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{name}: cannot unpack")); }
-            };
-            c = crc32(0, &out);
-            got = out.len() as u64;
-            dst.write_all(&out).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            let mut comp = vec![0u8; e.csize as usize];
+            if let Err(err) = f.read_exact(&mut comp) { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{}: {err}", e.name)); }
+            let mut werr: Option<String> = None;
+            let ok = tinydroid_core::inflate::inflate(&comp, |chunk, _| {
+                if got.saturating_add(chunk.len() as u64) > e.usize_ as u64 { return false; }
+                c = crc32(c, chunk);
+                if let Err(err) = dst.write_all(chunk) { werr = Some(format!("{}: {err}", tmp.display())); return false; }
+                got += chunk.len() as u64;
+                true
+            });
+            if let Some(err) = werr { drop(dst); let _ = fs::remove_file(&tmp); return Err(err); }
+            if ok.is_none() || got != e.usize_ as u64 { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{}: cannot unpack", e.name)); }
         }
-        dst.flush().map_err(|e| format!("{}: {e}", tmp.display()))?;
+        if let Err(err) = dst.flush() { drop(dst); let _ = fs::remove_file(&tmp); return Err(format!("{}: {err}", tmp.display())); }
         drop(dst);
-        if c != crc {
+        if c != e.crc {
             let _ = fs::remove_file(&tmp);
-            return Err(format!("{name}: checksum does not match"));
+            return Err(format!("{}: checksum does not match", e.name));
         }
-        if fs::symlink_metadata(&target).is_ok() { fs::remove_file(&target).map_err(|e| format!("{}: {e}", target.display()))?; }
-        fs::rename(&tmp, &target).map_err(|e| { let _ = fs::remove_file(&tmp); format!("{}: {e}", target.display()) })?;
+        if fs::symlink_metadata(&target).is_ok() { fs::remove_file(&target).map_err(|err| format!("{}: {err}", target.display()))?; }
+        fs::rename(&tmp, &target).map_err(|err| { let _ = fs::remove_file(&tmp); format!("{}: {err}", target.display()) })?;
         files += 1;
         bytes += got;
     }
-    println!("restored {files} files ({:.1} MB) into {data}", bytes as f64 / 1048576.0);
+    println!("{label} {files} files ({:.1} MB) into {data}", bytes as f64 / 1048576.0);
     Ok(())
+}
+
+pub fn restore(data: &str, input: &str) -> Result<(), String> {
+    let mut f = File::open(input).map_err(|e| format!("{input}: {e}"))?;
+    let len = f.metadata().map_err(|e| format!("{input}: {e}"))?.len();
+    let entries = parse_cd(&mut f, len, input)?;
+    extract_entries(&mut f, &entries, data, "restored")
+}
+
+fn within_prefix(clean: &str, prefix: &str) -> bool {
+    clean == prefix || clean.starts_with(&format!("{prefix}/"))
+}
+
+/// Restore one exported app archive, ensuring every entry belongs strictly to that single package.
+pub fn restore_app(data: &str, input: &str) -> Result<(), String> {
+    let mut f = File::open(input).map_err(|e| format!("{input}: {e}"))?;
+    let len = f.metadata().map_err(|e| format!("{input}: {e}"))?.len();
+    let entries = parse_cd(&mut f, len, input)?;
+    let metas: Vec<&CdEntry> = entries.iter().filter(|e| !e.dir && e.name.starts_with("data/system/apps/") && e.name.ends_with(".txt") && e.name["data/system/apps/".len()..].chars().all(|c| c != '/')).collect();
+    if metas.len() != 1 { return Err(format!("{input}: expected exactly one app metadata file for --import-app")); }
+    let meta = metas[0];
+    let key = &meta.name["data/system/apps/".len()..meta.name.len() - 4];
+    if key.is_empty() || key.starts_with("system-") { return Err(format!("{input}: invalid app metadata key {key:?}")); }
+    let raw = read_entry(&mut f, meta)?;
+    let txt = std::str::from_utf8(&raw).map_err(|_| format!("{input}: app metadata is not UTF-8"))?;
+    let pkg = txt.lines().nth(1).unwrap_or("");
+    if !valid_pkg(pkg) { return Err(format!("{input}: invalid package name {pkg:?}")); }
+    let allowed_dirs = [
+        format!("data/system/state/{pkg}"), format!("data/system/grants/{pkg}"),
+        format!("data/user/0/{pkg}"), format!("data/user_de/0/{pkg}"), format!("data/data/{pkg}"),
+        format!("storage/emulated/0/Android/data/{pkg}"), format!("storage/emulated/0/Android/obb/{pkg}"),
+    ];
+    for e in &entries {
+        let clean = e.name.trim_end_matches('/');
+        let ok = if clean.starts_with("data/system/apps/") {
+            let rest = &clean["data/system/apps/".len()..];
+            !rest.contains('/') && rest.starts_with(&format!("{key}."))
+        } else if clean.starts_with("data/app/") {
+            let top = clean["data/app/".len()..].split('/').next().unwrap_or("");
+            format!("data-app-{top}") == key
+        } else {
+            allowed_dirs.iter().any(|p| within_prefix(clean, p))
+        };
+        if !ok { return Err(format!("{input}: entry {:?} does not belong to app {pkg}", e.name)); }
+    }
+    extract_entries(&mut f, &entries, data, &format!("imported {pkg}:"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn crc_matches_standard() {
+        assert_eq!(crc32(0, b"123456789"), 0xcbf4_3926);
+        assert_eq!(crc32(crc32(0, b"1234"), b"56789"), 0xcbf4_3926);
+    }
+    #[test]
+    fn rejects_reserved_with_space_and_long_tmp() {
+        assert!(parts("data/CON .txt").is_err());
+        assert!(parts("data/normal.txt").is_ok());
+        let long = "a".repeat(250);
+        let p = tmp_path(Path::new("/tmp"), &long);
+        assert!(p.file_name().unwrap().len() <= 255);
+    }
+    #[test]
+    fn import_app_rejects_prefs_and_other_pkg() {
+        let base = std::env::temp_dir().join(format!("tinydroid-bak-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let dst = base.join("dst");
+        fs::create_dir_all(src.join("data/system/apps")).unwrap();
+        fs::create_dir_all(src.join("data/app")).unwrap();
+        fs::create_dir_all(src.join("data/user/0/com.example.ok")).unwrap();
+        fs::write(src.join("data/system/apps/data-app-ok.apk.txt"), "1\ncom.example.ok\nOk\n.Main\n1.0\n").unwrap();
+        fs::write(src.join("data/app/ok.apk"), b"apk").unwrap();
+        fs::write(src.join("data/user/0/com.example.ok/a"), b"hi").unwrap();
+        let good = base.join("good.zip");
+        save_app(src.to_str().unwrap(), "com.example.ok", good.to_str().unwrap()).unwrap();
+        assert!(restore_app(dst.to_str().unwrap(), good.to_str().unwrap()).is_ok());
+        assert_eq!(fs::read(dst.join("data/user/0/com.example.ok/a")).unwrap(), b"hi");
+
+        // add prefs to a full backup and verify --import-app rejects it
+        fs::write(src.join("data/system/prefs"), b"net=1\n").unwrap();
+        let bad = base.join("bad.zip");
+        save(src.to_str().unwrap(), bad.to_str().unwrap()).unwrap();
+        let dst2 = base.join("dst2");
+        assert!(restore_app(dst2.to_str().unwrap(), bad.to_str().unwrap()).is_err());
+        assert!(!dst2.join("data/system/prefs").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
 }

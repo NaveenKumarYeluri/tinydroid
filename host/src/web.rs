@@ -180,13 +180,34 @@ pub fn tell(c: &str) -> bool {
         ("open", _) => { let d = format!("{}{m}", t.data); match start(&std::path::absolute(&d).map_or(d.clone(), |p| p.to_string_lossy().into_owned()), v.split(' ').next().unwrap_or("1")) { Ok(w) => t.web = Some(w), Err(e) => { eprintln!("web: {e}"); return false; } } }
         ("page", Some(w)) => w.add(n),
         // the engine knows the files of the device by the names they have on this computer
-        ("send", Some(w)) => if m.contains("\"tinydroid:\\/") { let d = std::path::absolute(&t.data).map_or(t.data.clone(), |p| p.to_string_lossy().into_owned()); w.send(n, &m.replace("\"tinydroid:\\/", &format!("\"{}/", d.replace('\\', "\\\\").replace('"', "\\\"")))); } else { w.send(n, m) },
+        ("send", Some(w)) => {
+            if let Some(rewritten) = rewrite_guest_paths(&t.data, m) { w.send(n, &rewritten); }
+        }
         ("shut", Some(w)) => w.shut(n),
         // it saves what pages have stored, and nobody has to wait for that
         ("quit", _) => { if let Some(mut w) = t.web.take() { w.own(0, 1, "Browser.close", "{}"); if let Some(mut p) = w.proc.take() { p.hang_up(); t.old = Some(p); } } }
         _ => return false,
     }
     true
+}
+/// Rewrite `"tinydroid:/..."` file references to absolute host paths strictly inside `data`.
+/// Returns None if any reference attempts traversal outside `data`.
+pub(crate) fn rewrite_guest_paths(data: &str, m: &str) -> Option<String> {
+    const MARK: &str = "\"tinydroid:\\/";
+    if !m.contains(MARK) { return Some(m.to_string()); }
+    let base = std::path::absolute(data).ok()?;
+    let base_s = base.to_string_lossy().into_owned();
+    let esc = format!("\"{}/", base_s.replace('\\', "\\\\").replace('"', "\\\""));
+    // reject any path traversal or Windows drive/backslash tricks inside the referenced value
+    let mut rest = m;
+    while let Some(i) = rest.find(MARK) {
+        let after = &rest[i + MARK.len()..];
+        let end = after.find('"')?;
+        let raw = &after[..end];
+        if raw.contains("\\\\") || raw.contains(':') || raw.split('/').any(|p| p == ".." || p == "..\\") { return None; }
+        rest = &after[end + 1..];
+    }
+    Some(m.replace(MARK, &esc))
 }
 pub fn said() -> Option<(u32, String)> {
     #[cfg(windows)]

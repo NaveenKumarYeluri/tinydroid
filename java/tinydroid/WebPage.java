@@ -648,7 +648,9 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         d.mkdirs();
         String n = u.getLastPathSegment();
         try (android.database.Cursor q = "content".equals(u.getScheme()) ? v.getContext().getContentResolver().query(u, new String[] { "_display_name" }, null, null, null) : null) { if (q != null && q.moveToFirst() && q.getString(0) != null) n = q.getString(0); } catch (RuntimeException e) { }
-        File f = new File(d, n == null ? "file" : n.replace('/', '_'));
+        String safe = (n == null ? "file" : n).replaceAll("[/\\\\:\\x00-\\x1f\\x7f]", "_").replaceAll("^[. ]+|[. ]+$", "");
+        if (safe.isEmpty() || safe.equals(".") || safe.equals("..")) safe = "file";
+        File f = new File(d, safe);
         try (InputStream i = v.getContext().getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) { byte[] b = new byte[16384]; for (int x; (x = i.read(b)) > 0; ) o.write(b, 0, x); } catch (IOException | RuntimeException e) { Log.w("tinydroid", "web: " + u, e); return null; }
         // the engine lives on the computer: it knows files by another name
         return "tinydroid:" + f.getPath();
